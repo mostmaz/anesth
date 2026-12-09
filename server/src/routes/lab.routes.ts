@@ -25,7 +25,7 @@ router.get('/patients', async (req, res) => {
 router.post('/sync-all', async (req, res) => {
     try {
         console.log("Manual Sync All triggered");
-        const SYSTEM_USER_ID = req.body.userId || 'manual-sync-admin';
+        const SYSTEM_USER_ID = req.user!.id;
 
         // Run in background using the new auto-sync logic
         labService.syncAllActivePatients(SYSTEM_USER_ID).catch(console.error);
@@ -60,10 +60,11 @@ router.post('/import', async (req, res) => {
 
 router.post('/sync', async (req, res) => {
     try {
-        const { patientId, mrn, name, authorId } = req.body;
+        const { patientId, mrn, name } = req.body;
         if (!patientId || !mrn) return res.status(400).json({ success: false, message: 'Patient ID and MRN required' });
 
-        const results = await labService.syncAndSavePatientLabs(mrn, patientId, authorId || 'mock-nurse-id', name);
+        // Imported results are recorded under whoever asked for the import.
+        const results = await labService.syncAndSavePatientLabs(mrn, patientId, req.user!.id, name);
 
         res.json({ success: true, count: results.length, data: results });
 

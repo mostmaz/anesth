@@ -1,6 +1,7 @@
 
 import { Router } from 'express';
 import { PrismaClient } from '@prisma/client';
+import { requireRole } from '../middleware/auth';
 
 const router = Router();
 const prisma = new PrismaClient();
@@ -43,7 +44,7 @@ router.get('/pending', async (req, res) => {
 });
 
 // PATCH approve a pending assignment
-router.patch('/:id/approve', async (req, res) => {
+router.patch('/:id/approve', requireRole('SENIOR', 'RESIDENT'), async (req, res) => {
     try {
         const { id } = req.params;
         const assignment = await prisma.patientAssignment.update({
@@ -57,7 +58,7 @@ router.patch('/:id/approve', async (req, res) => {
 });
 
 // PATCH reject a pending assignment
-router.patch('/:id/reject', async (req, res) => {
+router.patch('/:id/reject', requireRole('SENIOR', 'RESIDENT'), async (req, res) => {
     try {
         const { id } = req.params;
         await prisma.patientAssignment.delete({ where: { id } });
@@ -75,6 +76,10 @@ router.post('/', async (req, res) => {
         const { patientId, userId } = req.body;
         if (!patientId || !userId) {
             return res.status(400).json({ success: false, message: 'patientId and userId are required' });
+        }
+        // A nurse checks in themselves; assigning someone else is for doctors.
+        if (req.user!.role === 'NURSE' && userId !== req.user!.id) {
+            return res.status(403).json({ success: false, message: 'You can only check in yourself' });
         }
 
         // 1. A nurse holds one patient at a time — end their other active check-ins.
@@ -120,7 +125,9 @@ router.post('/', async (req, res) => {
 router.post('/end', async (req, res) => {
     try {
         const { patientId, userId } = req.body;
-        console.log(`[ASSIGNMENT] Ending assignment for user ${userId} on patient ${patientId}`);
+        if (req.user!.role === 'NURSE' && userId !== req.user!.id) {
+            return res.status(403).json({ success: false, message: 'You can only sign out yourself' });
+        }
 
         const result = await prisma.patientAssignment.updateMany({
             where: { patientId, userId, isActive: true },
@@ -130,8 +137,6 @@ router.post('/end', async (req, res) => {
                 isPending: false
             }
         });
-
-        console.log(`[ASSIGNMENT] Ended ${result.count} assignments`);
 
         if (result.count === 0) {
             return res.status(404).json({ success: false, message: 'No active assignment found to end.' });

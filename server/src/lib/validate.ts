@@ -54,11 +54,18 @@ export function optionalBoolean(value: unknown): boolean | undefined {
 }
 
 // A date that is not in the future (5 minutes of clock difference allowed).
-export function optionalPastDate(value: unknown, label: string): Date | null {
+// How far back a bedside entry may be dated (a phone that was offline sends
+// its queued entries with the time they were taken).
+export const CHARTED_TIME_MAX_AGE_HOURS = 72;
+
+export function optionalPastDate(value: unknown, label: string, maxAgeHours?: number): Date | null {
     if (isEmpty(value)) return null;
     const date = new Date(value as string);
     if (isNaN(date.getTime())) throw new BadRequest(`${label} is not a valid date`);
     if (date.getTime() > Date.now() + 5 * 60_000) throw new BadRequest(`${label} cannot be in the future`);
+    if (maxAgeHours !== undefined && Date.now() - date.getTime() > maxAgeHours * 3_600_000) {
+        throw new BadRequest(`${label} is more than ${maxAgeHours} hours ago`);
+    }
     return date;
 }
 

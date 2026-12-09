@@ -17,6 +17,7 @@ import { UploadVitalsDialog } from './UploadVitalsDialog';
 import { fileUrl } from '../../api/client';
 import { vitalsProblems, PAIN_SCALES } from '../../shared/ranges';
 import { GCS_EYE, GCS_MOTOR, GCS_VERBAL, RASS_LEVELS, gcsLabel, rassLabel } from '../../shared/scores';
+import { infusedSinceLastRate } from '../../shared/dosing';
 import { useLang } from '../../i18n';
 
 const emptyNeuro = () => ({ gcsEye: '', gcsVerbal: '', gcsMotor: '', gcsIntubated: false, rass: '', painScore: '', painScale: 'NRS' });
@@ -146,22 +147,15 @@ export default function VitalsTab({ patientId: propPatientId }: VitalsTabProps) 
                 setVitals([...vitals, entry]);
             }
 
-            // Record an administration for each charted rate, then derive the volume
-            // infused since the last charted rate (prevRate × elapsed hours) into I/O.
+            // Record an administration for each charted rate, then add the volume
+            // infused since the last charted rate (paused time left out) to I/O.
             if (rateEntries.length && user) {
                 for (const { m, rate } of rateEntries) {
                     try {
-                        const prev = (m.administrations || [])
-                            .map(a => { const mt = rateRe.exec(a.dose || ''); return mt ? { r: parseFloat(mt[1]), t: new Date(a.timestamp).getTime() } : null; })
-                            .filter((x): x is { r: number; t: number } => x !== null && Number.isFinite(x.r))
-                            .sort((a, b) => b.t - a.t)[0];
+                        const infused = infusedSinceLastRate(m.administrations);
                         await marApi.administerMedication({ patientId, medicationId: m.id, status: 'Given', dose: `${rate} ml/hr` });
-                        if (prev) {
-                            const hours = (Date.now() - prev.t) / 3_600_000;
-                            const vol = Math.round(prev.r * hours);
-                            if (vol > 0 && hours > 0 && hours < 24) {
-                                await ioApi.addEntry({ patientId, type: 'INPUT', category: `Infusion · ${m.name}`, amount: vol, notes: `${prev.r} ml/hr × ${hours.toFixed(1)}h` });
-                            }
+                        if (infused) {
+                            await ioApi.addEntry({ patientId, type: 'INPUT', category: `Infusion · ${m.name}`, amount: infused.volume, notes: `${infused.rate} ml/hr × ${infused.hours}h` });
                         }
                     } catch { /* skip this drug on failure */ }
                 }

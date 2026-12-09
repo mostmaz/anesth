@@ -22,10 +22,10 @@ export default function Login() {
     try {
       const res = await authApi.login(uname.trim(), pwd.trim());
       login(res.token, res.user, res.fileToken ?? null, !!res.mustChangePassword);
-      toast.success(`Welcome back, ${res.user.name}`);
+      toast.success(`${t('login.welcomeBack', 'Welcome back,')} ${res.user.name}`);
       navigate('/dashboard');
     } catch (e: any) {
-      const msg = e?.message || 'Login failed';
+      const msg = e?.message || t('login.failed', 'Login failed');
       setErrorMsg(msg);
       toast.error(msg);
     } finally {
@@ -103,7 +103,7 @@ export default function Login() {
               className="icu-input"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="e.g. sara.ahmed"
+              placeholder={t('login.usernamePlaceholder', 'e.g. sara.ahmed')}
               autoFocus
               required
             />
@@ -160,7 +160,7 @@ export default function Login() {
                 fontWeight: 700,
               }}
             >
-              Dev only · quick sign-in
+              {t('login.devQuick', 'Dev only · quick sign-in')}
             </div>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8 }}>
               {(['NURSE', 'RESIDENT', 'SENIOR'] as const).map((role) => (

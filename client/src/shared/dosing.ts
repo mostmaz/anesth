@@ -200,6 +200,67 @@ export function isGivenDose(a: AdministrationLike): boolean {
   return a.status === 'Given' && (a.dose || '').toLowerCase() !== 'resumed';
 }
 
+// A charted infusion rate looks like "12 ml/hr" in the dose of a Given entry.
+const RATE_PATTERN = /([\d.]+)\s*ml\s*\/\s*hr/i;
+
+export function chartedRate(a: AdministrationLike): number | null {
+  if (a.status !== 'Given') return null;
+  const m = RATE_PATTERN.exec(a.dose || '');
+  if (!m) return null;
+  const rate = parseFloat(m[1]);
+  return isFinite(rate) && rate >= 0 ? rate : null;
+}
+
+const isPauseEntry = (a: AdministrationLike) =>
+  a.status === STATUS_PAUSED || (a.status === 'Held' && (a.dose || '').toLowerCase().includes('paus'));
+const isResumeEntry = (a: AdministrationLike) =>
+  a.status === STATUS_RESUMED || (a.status === 'Given' && (a.dose || '').toLowerCase() === 'resumed');
+
+export interface InfusedVolume {
+  // mL infused since the last charted rate, rounded.
+  volume: number;
+  // The rate that was running (mL/h) and for how long (hours, pauses excluded).
+  rate: number;
+  hours: number;
+}
+
+// Volume infused since the last charted rate: that rate × the time it actually
+// ran, leaving out the time the infusion was paused. Used when a new rate is
+// charted, to add the intake to the fluid chart. Returns null when there is no
+// earlier rate, or when it was charted a day or more ago (too old to assume
+// the infusion ran unchanged).
+export function infusedSinceLastRate(administrations: AdministrationLike[] | null | undefined, now: Date = new Date()): InfusedVolume | null {
+  const entries = (administrations || [])
+    .map(a => ({ a, t: validDate(a.timestamp)?.getTime() }))
+    .filter((x): x is { a: AdministrationLike; t: number } => x.t !== undefined && x.t <= now.getTime())
+    .sort((x, y) => x.t - y.t);
+
+  let lastRateIndex = -1;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    if (chartedRate(entries[i].a) !== null) { lastRateIndex = i; break; }
+  }
+  if (lastRateIndex < 0) return null;
+
+  const rate = chartedRate(entries[lastRateIndex].a) as number;
+  const startedAt = entries[lastRateIndex].t;
+  if (now.getTime() - startedAt >= 24 * 60 * 60_000) return null;
+
+  let running = true;
+  let segmentStart = startedAt;
+  let runningMs = 0;
+  for (let i = lastRateIndex + 1; i < entries.length; i++) {
+    const { a, t } = entries[i];
+    if (running && isPauseEntry(a)) { runningMs += t - segmentStart; running = false; }
+    else if (!running && isResumeEntry(a)) { segmentStart = t; running = true; }
+  }
+  if (running) runningMs += now.getTime() - segmentStart;
+
+  const hours = runningMs / 3_600_000;
+  const volume = Math.round(rate * hours);
+  if (hours <= 0 || volume <= 0) return null;
+  return { volume, rate, hours: Math.round(hours * 10) / 10 };
+}
+
 export interface ParsedDose {
   amount: number;
   unit: string;

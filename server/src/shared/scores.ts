@@ -415,33 +415,79 @@ export function apache2(inputs: Apache2Inputs): Apache2Result {
 
 // ── Lab values used by the scores ───────────────────────────────
 
-// Names under which each value appears on lab reports (lower-case, no spaces or dots).
+// Names under which each value appears on lab reports, after normalising
+// (lower-case; spaces, dots and punctuation removed; "serum" / "count" dropped).
 const LAB_ALIASES: Record<string, string[]> = {
-  platelets: ['plt', 'platelet', 'platelets', 'plateletcount', 'pltcount'],
-  bilirubin: ['tbil', 'tsb', 'totalbilirubin', 'bilirubintotal', 'bilirubin', 'tbilirubin', 'stbilirubin', 'totalserumbilirubin'],
-  creatinine: ['creatinine', 'screatinine', 'serumcreatinine', 'creat', 'crea', 'cr'],
-  sodium: ['na', 'sodium', 'na+', 'ssodium', 'serumsodium'],
-  potassium: ['k', 'potassium', 'k+', 'spotassium', 'serumpotassium'],
-  hematocrit: ['hct', 'hematocrit', 'haematocrit', 'pcv'],
-  wbc: ['wbc', 'wbcs', 'whitebloodcells', 'whitecellcount', 'tlc', 'wbccount', 'totalwbc'],
+  platelets: ['plt', 'platelet', 'platelets'],
+  // Total bilirubin only — "Direct Bilirubin" / "Indirect Bilirubin" must not match.
+  bilirubin: ['tbil', 'tsb', 'totalbilirubin', 'bilirubintotal', 'tbilirubin', 'bilirubin'],
+  creatinine: ['creatinine', 'creat', 'crea', 'cr'],
+  sodium: ['na', 'sodium', 'na+'],
+  potassium: ['k', 'potassium', 'k+'],
+  hematocrit: ['hct', 'hematocrit', 'haematocrit', 'pcv', 'packedcellvolume'],
+  wbc: ['wbc', 'wbcs', 'whitebloodcell', 'whitebloodcells', 'whitecell', 'whitecells', 'tlc', 'totalwbc', 'leukocytes', 'leucocytes'],
   pao2: ['pao2', 'po2'],
   paco2: ['paco2', 'pco2'],
   ph: ['ph'],
   bicarbonate: ['hco3', 'bicarbonate', 'hco3-', 'chco3'],
 };
 
-const normaliseName = (name: string) => name.toLowerCase().replace(/[\s._()\-:/]/g, '');
+const normaliseName = (name: string) => name.toLowerCase().replace(/[\s._()\-:/,]/g, '');
+
+// The ways one report name can be read: "Hematocrit (PCV)" → hematocritpcv,
+// hematocrit, pcv; "Creatinine, Serum" → creatinineserum, creatinine.
+function nameForms(name: string): string[] {
+  const lower = name.toLowerCase();
+  const inside = (lower.match(/\(([^)]+)\)/g) || []).map(part => part.slice(1, -1));
+  const outside = lower.replace(/\([^)]*\)/g, ' ');
+  // "S. Creatinine" / "S Na": a leading "S." is short for serum.
+  const plain = outside.replace(/\b(serum|plasma|level|count)\b/g, ' ').replace(/^\s*s[.\s]\s*/, '');
+  const forms = [lower, outside, plain, ...inside].map(normaliseName).filter(Boolean);
+  return Array.from(new Set(forms));
+}
+
+function numberOf(raw: unknown): number | null {
+  const value = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).value : raw;
+  const n = typeof value === 'number' ? value : parseFloat(String(value ?? '').replace(',', '.'));
+  return isFinite(n) ? n : null;
+}
+
+// Upper end of a reference range written as text ("0.6 - 1.2", "53–115 µmol/L").
+function rangeUpper(raw: unknown): number | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const range = (raw as Record<string, unknown>).range;
+  if (typeof range !== 'string') return null;
+  const numbers = (range.replace(/,/g, '.').match(/\d+(?:\.\d+)?/g) || []).map(Number).filter(isFinite);
+  return numbers.length ? Math.max(...numbers) : null;
+}
+
+// Reports do not state units, so they are told apart by the reference range:
+// creatinine and bilirubin are converted to mg/dL when the report is in µmol/L.
+function toMgPerDl(key: string, value: number, raw: unknown): number {
+  const upper = rangeUpper(raw);
+  if (key === 'creatinine') {
+    // mg/dL reference ranges end near 1.3; µmol/L ranges end near 110.
+    const micromolar = upper !== null ? upper > 15 : value > 25;
+    return micromolar ? Math.round((value / 88.4) * 100) / 100 : value;
+  }
+  if (key === 'bilirubin') {
+    // mg/dL reference ranges end near 1.2; µmol/L ranges end near 21.
+    const micromolar = upper !== null ? upper > 5 : false;
+    return micromolar ? Math.round((value / 17.1) * 100) / 100 : value;
+  }
+  return value;
+}
 
 // Finds a named value in one lab result object ({ "Hb": 12.5 } or
-// { "Hb": { value: 12.5, unit: "g/dL" } }). Returns null when it is not there.
+// { "Hb": { value: 12.5, range: "12 - 16" } }). Returns null when it is not
+// there. Creatinine and bilirubin come back in mg/dL.
 export function findLabValue(result: unknown, key: keyof typeof LAB_ALIASES | string): number | null {
   if (!result || typeof result !== 'object') return null;
   const aliases = LAB_ALIASES[key] || [normaliseName(String(key))];
   for (const [name, raw] of Object.entries(result as Record<string, unknown>)) {
-    if (!aliases.includes(normaliseName(name))) continue;
-    const value = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).value : raw;
-    const n = typeof value === 'number' ? value : parseFloat(String(value ?? '').replace(',', '.'));
-    if (isFinite(n)) return n;
+    if (!nameForms(name).some(form => aliases.includes(form))) continue;
+    const n = numberOf(raw);
+    if (n !== null) return toMgPerDl(String(key), n, raw);
   }
   return null;
 }

@@ -1,5 +1,5 @@
 import { useNavigate, useLocation, Outlet } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../stores/authStore';
 import { useShiftStore } from '../../stores/shiftStore';
@@ -24,6 +24,10 @@ export default function AppShell() {
   const { user, logout, mustChangePassword, fileToken } = useAuthStore();
   const [passwordOpen, setPasswordOpen] = useState(false);
   const { t, lang, setLang } = useLang();
+  // The notification stream below stays open when the language changes, so its
+  // handler reads the current translator from this ref.
+  const tRef = useRef(t);
+  useEffect(() => { tRef.current = t; });
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tweaksOpen, setTweaksOpen] = useState(false);
   const { checkActiveShift, endShift } = useShiftStore();
@@ -59,23 +63,24 @@ export default function AppShell() {
       try {
         const data = JSON.parse(ev.data);
         const { type, patientName, title, message, patientId } = data;
+        const t = tRef.current;
         switch (type) {
-          case 'new_investigation': ring(`New Lab — ${patientName}`, title, 'info'); break;
+          case 'new_investigation': ring(`${t('notify.newLab', 'New Lab')} — ${patientName}`, title, 'info'); break;
           case 'intervention_reminder':
-            ring('Intervention Reminder', `${patientName}: ${title}`, 'warning',
-              { label: 'View', onClick: () => navigate(`/patients/${patientId}`) });
+            ring(t('notify.interventionReminder', 'Intervention Reminder'), `${patientName}: ${title}`, 'warning',
+              { label: t('notify.view', 'View'), onClick: () => navigate(`/patients/${patientId}`) });
             break;
-          case 'new_order': ring('New Clinical Order', `${patientName}: ${title}`, 'info'); break;
-          case 'new_admission': ring('New Admission', `${patientName} admitted.`, 'success'); break;
-          case 'system_update': ring('System Update', message || 'Updates available.', 'info'); break;
+          case 'new_order': ring(t('notify.newOrder', 'New Clinical Order'), `${patientName}: ${title}`, 'info'); break;
+          case 'new_admission': ring(t('notify.newAdmission', 'New Admission'), `${patientName} ${t('notify.admitted', 'admitted.')}`, 'success'); break;
+          case 'system_update': ring(t('notify.systemUpdate', 'System Update'), message || t('notify.updatesAvailable', 'Updates available.'), 'info'); break;
           // Sent only to the nurse(s) looking after the patient.
           case 'dose_overdue':
-            ring('Dose overdue', message || `${patientName}: ${title}`, 'warning',
-              { label: 'Open MAR', onClick: () => navigate(`/patients/${patientId}`) });
+            ring(t('notify.doseOverdue', 'Dose overdue'), message || `${patientName}: ${title}`, 'warning',
+              { label: t('notify.openMar', 'Open MAR'), onClick: () => navigate(`/patients/${patientId}`) });
             break;
           case 'new_event':
-            ring(`Event — ${patientName || ''}`, title, data.severity === 'critical' ? 'error' : 'warning',
-              { label: 'View', onClick: () => navigate(`/patients/${patientId}`) });
+            ring(`${t('notify.event', 'Event')} — ${patientName || ''}`, title, data.severity === 'critical' ? 'error' : 'warning',
+              { label: t('notify.view', 'View'), onClick: () => navigate(`/patients/${patientId}`) });
             break;
         }
       } catch (e) {
@@ -90,7 +95,7 @@ export default function AppShell() {
     await endShift().catch(() => { /* ignore */ });
     logout();
     navigate('/login');
-    toast.success('Signed out');
+    toast.success(t('nav.signedOut', 'Signed out'));
   };
 
   const menuItems: MenuItem[] = [
@@ -251,7 +256,7 @@ export default function AppShell() {
             type="button"
             onClick={() => setSidebarOpen(true)}
             className="lg:hidden icu-btn icu-btn-icon-sm icu-btn-ghost"
-            aria-label="Open menu"
+            aria-label={t('nav.openMenu', 'Open menu')}
           >
             <Icon name="menu" size={18} />
           </button>

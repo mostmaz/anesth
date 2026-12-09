@@ -173,4 +173,34 @@ describe('findLabValue', () => {
     expect(findLabValue({ CRP: 55 }, 'creatinine')).toBeNull();
     expect(findLabValue(null, 'creatinine')).toBeNull();
   });
+  it('reads the names the lab portal actually uses', () => {
+    const v = (value: number, range = '') => ({ value: String(value), range, isAbnormal: false });
+    expect(findLabValue({ 'Creatinine, Serum': v(1.61, '0.7 - 1.3') }, 'creatinine')).toBe(1.61);
+    expect(findLabValue({ 'Sodium, Serum': v(141) }, 'sodium')).toBe(141);
+    expect(findLabValue({ 'Potassium, Serum': v(4.1) }, 'potassium')).toBe(4.1);
+    expect(findLabValue({ 'Hematocrit (PCV)': v(30.2) }, 'hematocrit')).toBe(30.2);
+    expect(findLabValue({ 'Packed Cell Volume (PCV)': v(22.6) }, 'hematocrit')).toBe(22.6);
+    expect(findLabValue({ 'White Blood Cell Count (WBC)': v(15.2) }, 'wbc')).toBe(15.2);
+    expect(findLabValue({ 'Platelet Count': v(238) }, 'platelets')).toBe(238);
+    expect(findLabValue({ 'Total Bilirubin, Serum': v(2.4) }, 'bilirubin')).toBe(2.4);
+    expect(findLabValue({ 'Bicarbonate (HCO3)': v(12.5) }, 'bicarbonate')).toBe(12.5);
+    expect(findLabValue({ pO2: v(250.5) }, 'pao2')).toBe(250.5);
+  });
+  it('does not confuse similar names', () => {
+    const v = (value: number) => ({ value: String(value), range: '', isAbnormal: false });
+    expect(findLabValue({ 'Plateletcrit (PCT)': v(0.3), 'Platelet Distribution Width (PDW)': v(12) }, 'platelets')).toBeNull();
+    expect(findLabValue({ 'Direct Bilirubin': v(0.4), 'Indirect Bilirubin': v(0.5) }, 'bilirubin')).toBeNull();
+    expect(findLabValue({ 'Creatine Kinase (CK)': v(958) }, 'creatinine')).toBeNull();
+    expect(findLabValue({ 'Mean Corpuscular Hemoglobin (MCH)': v(30) }, 'hematocrit')).toBeNull();
+    // A text result (urine dipstick "Negative") is not a number.
+    expect(findLabValue({ Bilirubin: { value: 'Negative', range: '' } }, 'bilirubin')).toBeNull();
+  });
+  it('converts creatinine and bilirubin reported in µmol/L, judged by the reference range', () => {
+    expect(findLabValue({ Creatinine: { value: '150', range: '53 - 115' } }, 'creatinine')).toBe(1.7);
+    expect(findLabValue({ Creatinine: { value: '1.4', range: '0.7 - 1.3' } }, 'creatinine')).toBe(1.4);
+    // No range given: a creatinine above 25 can only be µmol/L.
+    expect(findLabValue({ Creatinine: 180 }, 'creatinine')).toBe(2.04);
+    expect(findLabValue({ 'Total Bilirubin': { value: '34', range: '3 - 21' } }, 'bilirubin')).toBe(1.99);
+    expect(findLabValue({ 'Total Bilirubin': { value: '15', range: '0.2 - 1.2' } }, 'bilirubin')).toBe(15);
+  });
 });

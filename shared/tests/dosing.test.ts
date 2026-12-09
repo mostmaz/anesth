@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   doseSchedule, dosePerKg, firstGivenAt, formatMinutes, freqDisplay, freqTimesPerDay,
-  isInfusionPaused, overdueDose, parseDose,
+  infusedSinceLastRate, isInfusionPaused, overdueDose, parseDose,
 } from '../src/dosing';
 
 // Local-time helper so the tests do not depend on the machine's timezone.
@@ -145,5 +145,41 @@ describe('dose helpers', () => {
     expect(formatMinutes(130)).toBe('2 h 10 min');
     expect(formatMinutes(120)).toBe('2 h');
     expect(formatMinutes(27 * 60)).toBe('1 d 3 h');
+  });
+});
+
+describe('infused volume since the last charted rate', () => {
+  const rate = (d: Date, r: number) => ({ status: 'Given', dose: `${r} ml/hr`, timestamp: d });
+  it('is rate × time when the infusion ran without a break', () => {
+    expect(infusedSinceLastRate([rate(at(20, 8), 10)], at(20, 12))).toEqual({ volume: 40, rate: 10, hours: 4 });
+  });
+  it('uses the latest charted rate', () => {
+    const v = infusedSinceLastRate([rate(at(20, 8), 10), rate(at(20, 10), 20)], at(20, 12));
+    expect(v).toEqual({ volume: 40, rate: 20, hours: 2 });
+  });
+  it('leaves out the time the infusion was paused', () => {
+    const entries = [
+      rate(at(20, 8), 10),
+      { status: 'Paused', timestamp: at(20, 9) },
+      { status: 'Resumed', timestamp: at(20, 11) },
+    ];
+    expect(infusedSinceLastRate(entries, at(20, 12))).toEqual({ volume: 20, rate: 10, hours: 2 });
+  });
+  it('stops counting while still paused', () => {
+    const entries = [rate(at(20, 8), 10), { status: 'Paused', timestamp: at(20, 9, 30) }];
+    expect(infusedSinceLastRate(entries, at(20, 14))).toEqual({ volume: 15, rate: 10, hours: 1.5 });
+  });
+  it('understands the older Held/Paused and Given/Resumed entries', () => {
+    const entries = [
+      rate(at(20, 8), 12),
+      { status: 'Held', dose: 'Paused', timestamp: at(20, 10) },
+      { status: 'Given', dose: 'Resumed', timestamp: at(20, 11) },
+    ];
+    expect(infusedSinceLastRate(entries, at(20, 12))).toEqual({ volume: 36, rate: 12, hours: 3 });
+  });
+  it('gives nothing without an earlier rate, or when it is a day old', () => {
+    expect(infusedSinceLastRate([], at(20, 12))).toBeNull();
+    expect(infusedSinceLastRate([{ status: 'Given', dose: '1 g', timestamp: at(20, 8) }], at(20, 12))).toBeNull();
+    expect(infusedSinceLastRate([rate(at(19, 8), 10)], at(20, 9))).toBeNull();
   });
 });

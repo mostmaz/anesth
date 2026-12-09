@@ -94,30 +94,30 @@ export default function Dashboard() {
   const completeCheck = async (o: ClinicalOrder) => {
     try {
       await ordersApi.updateStatus(o.id, 'COMPLETED', user!.id);
-      toast.success('Intervention check completed');
+      toast.success(t('dash.checkCompleted', 'Intervention check completed'));
       setConfirmCheck(null);
       fetchReminders();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to complete');
+      toast.error(e?.message || t('check.failedToComplete', 'Failed to complete'));
     }
   };
 
   const approveOrder = async (o: ClinicalOrder) => {
     try {
       await ordersApi.updateStatus(o.id, 'APPROVED', user!.id);
-      toast.success('Order approved');
+      toast.success(t('orders.approved', 'Order approved'));
       fetchAll();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(e?.message || t('common.failed', 'Failed'));
     }
   };
   const completeOrder = async (o: ClinicalOrder) => {
     try {
       await ordersApi.updateStatus(o.id, 'COMPLETED', user!.id);
-      toast.success('Order completed');
+      toast.success(t('orders.completed', 'Order completed'));
       fetchAll();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed');
+      toast.error(e?.message || t('common.failed', 'Failed'));
     }
   };
 
@@ -150,7 +150,7 @@ export default function Dashboard() {
           {activeShift ? (
             <Pill tone="ok">
               <span className="icu-dot icu-pulse-soft" style={{ background: 'var(--st-ok-line)' }} />
-              SHIFT {activeShift.type} · {new Date(activeShift.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {activeShift.type === 'DAY' ? t('dash.shiftDay', 'SHIFT DAY') : t('dash.shiftNight', 'SHIFT NIGHT')} · {new Date(activeShift.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </Pill>
           ) : (
             <Pill tone="muted">{t('dash.noActiveShift')}</Pill>
@@ -173,7 +173,7 @@ export default function Dashboard() {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
               <Icon name="clipboard" size={18} style={{ color: 'var(--accent-ink)' }} />
               <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--accent-ink)' }}>
-                {upcoming.length} upcoming order{upcoming.length === 1 ? '' : 's'}
+                {upcoming.length} {upcoming.length === 1 ? t('dash.upcomingOrder', 'upcoming order') : t('dash.upcomingOrders', 'upcoming orders')}
               </div>
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -212,9 +212,9 @@ export default function Dashboard() {
               <Icon name="bell_ring" size={18} />
             </div>
             <div style={{ flex: 1 }}>
-              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--st-warn-fg)' }}>{dueReminders.length} due now</div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--st-warn-fg)' }}>{dueReminders.length} {t('dash.dueNow')}</div>
               <div style={{ fontSize: 12, color: 'var(--st-warn-fg)', opacity: 0.8 }}>
-                Intervention checks need your attention.
+                {t('dash.checksNeedAttention', 'Intervention checks need your attention.')}
               </div>
             </div>
           </div>
@@ -237,7 +237,7 @@ export default function Dashboard() {
                     {(d.details as any)?.notificationText || d.title}
                   </div>
                   <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>
-                    {(d as any).patient?.name || 'Patient'}
+                    {(d as any).patient?.name || t('common.patient', 'Patient')}
                   </div>
                 </div>
                 <button
@@ -245,7 +245,7 @@ export default function Dashboard() {
                   onClick={() => setConfirmCheck(d)}
                   className="icu-btn icu-btn-success icu-btn-xs"
                 >
-                  <Icon name="check" size={12} /> Complete
+                  <Icon name="check" size={12} /> {t('btn.complete', 'Complete')}
                 </button>
               </div>
             ))}
@@ -284,12 +284,12 @@ export default function Dashboard() {
             </div>
           }
         >
-          Patients
-        </SectionTitle>
+          {t('dash.patients')}
+          </SectionTitle>
         {shown.length === 0 ? (
           <Card>
             <p style={{ textAlign: 'center', color: 'var(--ink-3)', fontSize: 13, padding: '16px 0', margin: 0 }}>
-              No {patientTab} patients.
+              {patientTab === 'active' ? t('dash.noActivePatients', 'No active patients.') : t('dash.noArchivedPatients', 'No archived patients.')}
             </p>
           </Card>
         ) : (
@@ -320,7 +320,7 @@ export default function Dashboard() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 12 }}>
           {activeOrders.length > 0 && (
             <Card>
-              <CardHead title="Active orders" subtitle={`${activeOrders.length} open`} icon="clipboard" iconTone="info" />
+              <CardHead title={t('dash.activeOrders', 'Active orders')} subtitle={`${activeOrders.length} ${t('dash.open', 'open')}`} icon="clipboard" iconTone="info" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {activeOrders.slice(0, 6).map((o: any) => (
                   <div
@@ -345,7 +345,7 @@ export default function Dashboard() {
                       <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--ink)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {o.title}
                       </div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{o.patient?.name || 'Patient'}</div>
+                      <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{o.patient?.name || t('common.patient', 'Patient')}</div>
                     </div>
                     {o.status === 'PENDING' && user?.role === 'SENIOR' && (
                       <button type="button" onClick={(e) => { e.stopPropagation(); approveOrder(o); }} className="icu-btn icu-btn-success icu-btn-xs">
@@ -354,7 +354,7 @@ export default function Dashboard() {
                     )}
                     {o.status === 'APPROVED' && (
                       <button type="button" onClick={(e) => { e.stopPropagation(); completeOrder(o); }} className="icu-btn icu-btn-outline icu-btn-xs">
-                        Complete
+                        {t('btn.complete', 'Complete')}
                       </button>
                     )}
                   </div>
@@ -365,13 +365,13 @@ export default function Dashboard() {
 
           {pendingAssignments.length > 0 && (
             <Card>
-              <CardHead title="Pending assignments" subtitle={`${pendingAssignments.length} request${pendingAssignments.length === 1 ? '' : 's'}`} icon="user" iconTone="warn" />
+              <CardHead title={t('dash.pendingAssignments', 'Pending assignments')} subtitle={`${pendingAssignments.length} ${pendingAssignments.length === 1 ? t('dash.request', 'request') : t('dash.requests', 'requests')}`} icon="user" iconTone="warn" />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {pendingAssignments.map((a: any) => (
                   <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div style={{ fontSize: 13, color: 'var(--ink)' }}>
-                        <b>{a.user?.name || 'Nurse'}</b> → {a.patient?.name || 'Patient'}
+                        <b>{a.user?.name || t('common.nurse', 'Nurse')}</b> → {a.patient?.name || t('common.patient', 'Patient')}
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>MRN {a.patient?.mrn || '—'}</div>
                     </div>
@@ -380,9 +380,9 @@ export default function Dashboard() {
                       onClick={async () => {
                         try {
                           await assignmentApi.approve(a.id);
-                          toast.success('Assignment approved');
+                          toast.success(t('dash.assignmentApproved', 'Assignment approved'));
                           fetchAll();
-                        } catch (e: any) { toast.error(e?.message || 'Failed'); }
+                        } catch (e: any) { toast.error(e?.message || t('common.failed', 'Failed')); }
                       }}
                       className="icu-btn icu-btn-success icu-btn-xs"
                     >
@@ -393,9 +393,9 @@ export default function Dashboard() {
                       onClick={async () => {
                         try {
                           await assignmentApi.reject(a.id);
-                          toast.info('Rejected');
+                          toast.info(t('dash.rejected', 'Rejected'));
                           fetchAll();
-                        } catch (e: any) { toast.error(e?.message || 'Failed'); }
+                        } catch (e: any) { toast.error(e?.message || t('common.failed', 'Failed')); }
                       }}
                       className="icu-btn icu-btn-ghost icu-btn-xs"
                       style={{ color: 'var(--sig-hr)' }}
@@ -422,19 +422,19 @@ export default function Dashboard() {
       <Sheet
         open={!!confirmCheck}
         onClose={() => setConfirmCheck(null)}
-        title="Complete check"
+        title={t('check.completeTitle', 'Complete check')}
         footer={
           <>
-            <button type="button" onClick={() => setConfirmCheck(null)} className="icu-btn icu-btn-outline">Cancel</button>
+            <button type="button" onClick={() => setConfirmCheck(null)} className="icu-btn icu-btn-outline">{t('btn.cancel')}</button>
             <button type="button" onClick={() => confirmCheck && completeCheck(confirmCheck)} className="icu-btn icu-btn-success">
-              <Icon name="check" size={14} /> Yes, complete
+              <Icon name="check" size={14} /> {t('check.yesComplete', 'Yes, complete')}
             </button>
           </>
         }
       >
         {confirmCheck && (
           <p style={{ fontSize: 14, color: 'var(--ink-2)', margin: 0 }}>
-            Mark <b style={{ color: 'var(--ink)' }}>{(confirmCheck as any).title}</b> as checked and dismiss this reminder?
+            {t('check.markPrefix', 'Mark')} <b style={{ color: 'var(--ink)' }}>{(confirmCheck as any).title}</b> {t('check.markSuffix', 'as checked and dismiss this reminder?')}
           </p>
         )}
       </Sheet>
@@ -443,21 +443,21 @@ export default function Dashboard() {
       <Sheet
         open={showStartShift && user?.role === 'NURSE'}
         onClose={() => setShowStartShift(false)}
-        title="Start your shift"
+        title={t('dash.startShiftTitle', 'Start your shift')}
         footer={
           <>
-            <button type="button" onClick={() => setShowStartShift(false)} className="icu-btn icu-btn-outline">Later</button>
+            <button type="button" onClick={() => setShowStartShift(false)} className="icu-btn icu-btn-outline">{t('btn.later', 'Later')}</button>
           </>
         }
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <p style={{ fontSize: 13, color: 'var(--ink-3)', margin: 0 }}>
-            Select your shift to begin documenting care.
+            {t('dash.selectShift', 'Select your shift to begin documenting care.')}
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             {([
-              { type: 'DAY', label: 'Day Shift', sub: '08:00 – 20:00', emoji: '☀️', tint: '#f59e0b' },
-              { type: 'NIGHT', label: 'Night Shift', sub: '20:00 – 08:00', emoji: '🌙', tint: '#6366f1' },
+              { type: 'DAY', label: t('shift.day'), sub: '08:00 – 20:00', emoji: '☀️', tint: '#f59e0b' },
+              { type: 'NIGHT', label: t('shift.night'), sub: '20:00 – 08:00', emoji: '🌙', tint: '#6366f1' },
             ] as const).map((s) => (
               <button
                 key={s.type}
@@ -466,9 +466,9 @@ export default function Dashboard() {
                   if (!user) return;
                   try {
                     await startShift(user.id, s.type);
-                    toast.success(`${s.label} started`);
+                    toast.success(`${s.label} ${t('dash.shiftStarted', 'started')}`);
                     setShowStartShift(false);
-                  } catch (e: any) { toast.error(e?.message || 'Failed'); }
+                  } catch (e: any) { toast.error(e?.message || t('common.failed', 'Failed')); }
                 }}
                 style={{
                   display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -505,6 +505,7 @@ interface PatientCardProps {
 }
 
 function PatientCard({ patient, userRole, isMine, overdue, onClick }: PatientCardProps) {
+  const { t } = useLang();
   const [latest, setLatest] = useState<{ hr?: number; spo?: number; sys?: number; dia?: number; temp?: number } | null>(null);
   const [series, setSeries] = useState<number[]>([]);
 
@@ -567,19 +568,19 @@ function PatientCard({ patient, userRole, isMine, overdue, onClick }: PatientCar
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
             <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--ink)' }}>{patient.name}</span>
             {critical ? (
-              <Pill tone="crit"><span className="icu-dot icu-blip" style={{ background: 'var(--sig-hr)' }} />Critical</Pill>
+              <Pill tone="crit"><span className="icu-dot icu-blip" style={{ background: 'var(--sig-hr)' }} />{t('hdr.critical')}</Pill>
             ) : (
-              <Pill tone="ok">Stable</Pill>
+              <Pill tone="ok">{t('hdr.stable')}</Pill>
             )}
-            {ventilated && <Pill tone="info"><Icon name="wind" size={10} />Vented</Pill>}
-            {isMine && userRole === 'NURSE' && <Pill tone="ok">Yours</Pill>}
+            {ventilated && <Pill tone="info"><Icon name="wind" size={10} />{t('hdr.vented')}</Pill>}
+            {isMine && userRole === 'NURSE' && <Pill tone="ok">{t('dash.yours', 'Yours')}</Pill>}
             {overdue && overdue.length > 0 && (
               <span title={overdue.map((d) => `${d.name} ${d.dose} — ${formatMinutes(d.overdueMinutes)}`).join('\n')}>
-                <Pill tone="crit"><Icon name="clock" size={10} /> {overdue.length} dose{overdue.length === 1 ? '' : 's'} overdue</Pill>
+                <Pill tone="crit"><Icon name="clock" size={10} /> {overdue.length} {overdue.length === 1 ? t('dash.doseOverdue', 'dose overdue') : t('dash.dosesOverdue', 'doses overdue')}</Pill>
               </span>
             )}
             {(patient.allergies?.length ?? 0) > 0 && (
-              <span title={patient.allergies!.join(', ')}><Pill tone="crit"><Icon name="alert" size={10} /> Allergy</Pill></span>
+              <span title={patient.allergies!.join(', ')}><Pill tone="crit"><Icon name="alert" size={10} /> {t('basics.allergyLabel', 'Allergy')}</Pill></span>
             )}
           </div>
           <div className="icu-mono" style={{ fontSize: 11, color: 'var(--ink-3)', marginBottom: 6 }}>
@@ -607,7 +608,7 @@ function PatientCard({ patient, userRole, isMine, overdue, onClick }: PatientCar
           {userRole !== 'NURSE' && (
             <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>
-                tap to open chart
+                {t('dash.tapToOpen', 'tap to open chart')}
               </span>
               <Icon name="chevR" size={14} style={{ color: 'var(--ink-3)' }} />
             </div>

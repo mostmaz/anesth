@@ -1,5 +1,6 @@
 import { useTheme, type Accent } from '../../theme/ThemeProvider';
 import { Sheet, Icon, SectionTitle } from '../icu';
+import { useLang } from '../../i18n';
 
 interface Props {
   open: boolean;
@@ -15,22 +16,23 @@ const ACCENTS: [Accent, string][] = [
 
 export function TweaksDrawer({ open, onClose }: Props) {
   const { mode, setMode, shift, setShift, accent, setAccent, density, setDensity } = useTheme();
+  const { t } = useLang();
   return (
-    <Sheet open={open} onClose={onClose} title="Tweaks">
+    <Sheet open={open} onClose={onClose} title={t('nav.tweaks')}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-        <SectionTitle>Theme</SectionTitle>
+        <SectionTitle>{t('tweaks.theme', 'Theme')}</SectionTitle>
         <div className="icu-tab-rail">
-          <button type="button" className={`icu-tab ${mode === 'light' ? 'active' : ''}`} onClick={() => setMode('light')}>Light</button>
-          <button type="button" className={`icu-tab ${mode === 'dark' ? 'active' : ''}`} onClick={() => setMode('dark')}>Dark · Bedside</button>
+          <button type="button" className={`icu-tab ${mode === 'light' ? 'active' : ''}`} onClick={() => setMode('light')}>{t('tweaks.light', 'Light')}</button>
+          <button type="button" className={`icu-tab ${mode === 'dark' ? 'active' : ''}`} onClick={() => setMode('dark')}>{t('tweaks.darkBedside', 'Dark · Bedside')}</button>
         </div>
 
-        <SectionTitle>Shift tint</SectionTitle>
+        <SectionTitle>{t('tweaks.shiftTint', 'Shift tint')}</SectionTitle>
         <div className="icu-tab-rail">
-          <button type="button" className={`icu-tab ${shift === 'day' ? 'active' : ''}`} onClick={() => setShift('day')}>☀ Day</button>
-          <button type="button" className={`icu-tab ${shift === 'night' ? 'active' : ''}`} onClick={() => setShift('night')}>🌙 Night</button>
+          <button type="button" className={`icu-tab ${shift === 'day' ? 'active' : ''}`} onClick={() => setShift('day')}>☀ {t('tweaks.day', 'Day')}</button>
+          <button type="button" className={`icu-tab ${shift === 'night' ? 'active' : ''}`} onClick={() => setShift('night')}>🌙 {t('tweaks.night', 'Night')}</button>
         </div>
 
-        <SectionTitle>Accent</SectionTitle>
+        <SectionTitle>{t('tweaks.accent', 'Accent')}</SectionTitle>
         <div style={{ display: 'flex', gap: 10 }}>
           {ACCENTS.map(([a, color]) => (
             <button
@@ -48,22 +50,22 @@ export function TweaksDrawer({ open, onClose }: Props) {
                 justifyContent: 'center',
                 cursor: 'pointer',
               }}
-              aria-label={a}
+              aria-label={t(`tweaks.accent.${a}`, a)}
             >
               {accent === a && <Icon name="check" size={18} style={{ color: 'white' }} />}
             </button>
           ))}
         </div>
 
-        <SectionTitle>Density</SectionTitle>
+        <SectionTitle>{t('tweaks.density', 'Density')}</SectionTitle>
         <div className="icu-tab-rail">
-          <button type="button" className={`icu-tab ${density === 'comfy' ? 'active' : ''}`} onClick={() => setDensity('comfy')}>Comfy</button>
-          <button type="button" className={`icu-tab ${density === 'compact' ? 'active' : ''}`} onClick={() => setDensity('compact')}>Compact</button>
+          <button type="button" className={`icu-tab ${density === 'comfy' ? 'active' : ''}`} onClick={() => setDensity('comfy')}>{t('tweaks.comfy', 'Comfy')}</button>
+          <button type="button" className={`icu-tab ${density === 'compact' ? 'active' : ''}`} onClick={() => setDensity('compact')}>{t('tweaks.compact', 'Compact')}</button>
         </div>
 
-        <SectionTitle>About</SectionTitle>
+        <SectionTitle>{t('tweaks.about', 'About')}</SectionTitle>
         <p style={{ fontSize: 12, color: 'var(--ink-3)', margin: 0 }}>
-          Bedside-first redesign of the ICU Manager webapp. Preferences persist in localStorage.
+          {t('tweaks.aboutText', 'Bedside-first redesign of the ICU Manager webapp. Preferences persist in localStorage.')}
         </p>
       </div>
     </Sheet>

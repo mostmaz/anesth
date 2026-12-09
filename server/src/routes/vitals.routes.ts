@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import prisma from '../prisma';
-import { BadRequest, optionalNumber, requiredString, sendError } from '../lib/validate';
+import { BadRequest, CHARTED_TIME_MAX_AGE_HOURS, optionalNumber, optionalPastDate, requiredString, sendError } from '../lib/validate';
 import { PAIN_SCALES, VITAL_LIMITS, vitalsProblems } from '../shared/ranges';
 
 const router = Router();
@@ -71,7 +71,9 @@ router.post('/', async (req, res) => {
                 painScale: painScore === null ? null : String(b.painScale || 'NRS').toUpperCase(),
                 imageUrl: typeof b.imageUrl === 'string' && b.imageUrl ? b.imageUrl : null,
                 userId: req.user!.id,
-                timestamp: new Date()
+                // Entries saved on a phone while offline are sent later with the time
+                // they were taken at the bedside.
+                timestamp: optionalPastDate(b.timestamp, 'Time', CHARTED_TIME_MAX_AGE_HOURS) || new Date()
             },
             include: { user: { select: { id: true, name: true, role: true } } }
         });

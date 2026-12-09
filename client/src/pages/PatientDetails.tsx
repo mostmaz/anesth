@@ -75,11 +75,11 @@ export default function PatientDetails() {
     setCheckInBusy(true);
     try {
       const res: any = await assignmentApi.assign(id, user.id);
-      const displaced = res?.displaced?.length ? ` · checked out ${res.displaced.join(', ')}` : '';
-      toast.success(`Checked in${displaced}`);
+      const displaced = res?.displaced?.length ? ` · ${t('checkin.checkedOut', 'checked out')} ${res.displaced.join(', ')}` : '';
+      toast.success(`${t('checkin.checkedIn', 'Checked in')}${displaced}`);
       fetchAssignments();
     } catch (e: any) {
-      toast.error(e?.message || 'Failed to check in');
+      toast.error(e?.message || t('checkin.failed', 'Failed to check in'));
     } finally {
       setCheckInBusy(false);
     }
@@ -88,7 +88,7 @@ export default function PatientDetails() {
   const completeReceiving = () => {
     if (id) localStorage.setItem(`received_${id}`, 'true');
     setReceivedTick((t) => t + 1);
-    toast.success('Handover complete — you have the patient');
+    toast.success(t('receiving.done', 'Handover complete — you have the patient'));
   };
 
   const fetchReminders = async () => {
@@ -121,11 +121,11 @@ export default function PatientDetails() {
     if (!user) return;
     try {
       await ordersApi.updateStatus(orderId, 'COMPLETED', user.id);
-      toast.success('Check completed');
+      toast.success(t('check.completed', 'Check completed'));
       setDueReminders((prev) => prev.filter((o) => o.id !== orderId));
       setConfirmOrder(null);
     } catch {
-      toast.error('Failed to complete');
+      toast.error(t('check.failedToComplete', 'Failed to complete'));
     }
   };
 
@@ -137,7 +137,7 @@ export default function PatientDetails() {
   if (!patient) {
     return (
       <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>
-        Loading patient…
+        {t('patient.loading', 'Loading patient…')}
       </div>
     );
   }
@@ -149,15 +149,15 @@ export default function PatientDetails() {
         <div style={{ width: 72, height: 72, borderRadius: 20, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Icon name="shield" size={30} style={{ color: 'var(--accent-ink)' }} />
         </div>
-        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: 'var(--ink)' }}>Check in to this patient</h2>
+        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: 'var(--ink)' }}>{t('checkin.title', 'Check in to this patient')}</h2>
         <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
-          Check in to {patient.name} to receive and chart.
-          {currentNurse ? ` ${currentNurse.user?.name || 'The previous-shift nurse'} will be checked out.` : ' This patient is currently unassigned.'}
+          {t('checkin.introPrefix', 'Check in to')} {patient.name} {t('checkin.introSuffix', 'to receive and chart.')}
+          {currentNurse ? ` ${currentNurse.user?.name || t('checkin.previousNurse', 'The previous-shift nurse')} ${t('checkin.willBeCheckedOut', 'will be checked out.')}` : ` ${t('checkin.unassigned', 'This patient is currently unassigned.')}`}
         </p>
         <button type="button" className="icu-btn icu-btn-primary" style={{ width: '100%' }} disabled={checkInBusy} onClick={doCheckIn}>
-          <Icon name="check" size={14} /> {currentNurse ? 'Check in · check out previous nurse' : 'Check in to patient'}
+          <Icon name="check" size={14} /> {currentNurse ? t('checkin.checkInReplace', 'Check in · check out previous nurse') : t('checkin.checkInToPatient', 'Check in to patient')}
         </button>
-        <a href="#/dashboard" className="icu-btn icu-btn-outline" style={{ width: '100%', textDecoration: 'none' }}>Back to dashboard</a>
+        <a href="#/dashboard" className="icu-btn icu-btn-outline" style={{ width: '100%', textDecoration: 'none' }}>{t('checkin.backToDashboard', 'Back to dashboard')}</a>
       </div>
     );
   }
@@ -166,9 +166,9 @@ export default function PatientDetails() {
     const allDone = checklistChecks.size >= RECEIVING_ITEMS.length;
     return (
       <div style={{ maxWidth: 560, margin: '30px auto', padding: 20 }}>
-        <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>Patient Receiving Checklist</h2>
+        <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>{t('receiving.title', 'Patient Receiving Checklist')}</h2>
         <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--ink-3)' }}>
-          Complete this checklist while receiving <b style={{ color: 'var(--ink)' }}>{patient.name}</b> from the previous nurse.
+          {t('receiving.introPrefix', 'Complete this checklist while receiving')} <b style={{ color: 'var(--ink)' }}>{patient.name}</b> {t('receiving.introSuffix', 'from the previous nurse.')}
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {RECEIVING_ITEMS.map((item, i) => {
@@ -180,13 +180,13 @@ export default function PatientDetails() {
                 <span style={{ width: 22, height: 22, borderRadius: 6, border: `2px solid ${on ? 'var(--accent)' : 'var(--line-2)'}`, background: on ? 'var(--accent)' : 'var(--surface)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-fg)', flexShrink: 0 }}>
                   {on && <Icon name="check" size={14} stroke={3} />}
                 </span>
-                <span style={{ flex: 1 }}>{item}</span>
+                <span style={{ flex: 1 }}>{t(`receiving.item${i + 1}`, item)}</span>
               </button>
             );
           })}
         </div>
         <button type="button" className="icu-btn icu-btn-success" style={{ width: '100%', marginTop: 16 }} disabled={!allDone} onClick={completeReceiving}>
-          <Icon name="check" size={14} /> {allDone ? 'Complete handover' : `Complete handover (${checklistChecks.size} / ${RECEIVING_ITEMS.length})`}
+          <Icon name="check" size={14} /> {allDone ? t('receiving.complete', 'Complete handover') : `${t('receiving.complete', 'Complete handover')} (${checklistChecks.size} / ${RECEIVING_ITEMS.length})`}
         </button>
       </div>
     );
@@ -263,7 +263,7 @@ export default function PatientDetails() {
                 {(order.details as any)?.notificationText || order.title}
               </div>
               <div style={{ fontSize: 11 }}>
-                Due {new Date((order as any).reminderAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {t('check.due', 'Due')} {new Date((order as any).reminderAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
             </div>
             <button
@@ -272,14 +272,14 @@ export default function PatientDetails() {
               className="icu-btn icu-btn-xs"
               style={{ background: 'white', color: 'var(--st-warn-fg)' }}
             >
-              <Icon name="check" size={12} /> Complete
+              <Icon name="check" size={12} /> {t('btn.complete', 'Complete')}
             </button>
             <button
               type="button"
               onClick={() => handleDismiss(order.id)}
               className="icu-btn icu-btn-icon-sm icu-btn-ghost"
               style={{ color: 'var(--st-warn-fg)' }}
-              aria-label="Dismiss"
+              aria-label={t('btn.dismiss', 'Dismiss')}
             >
               <Icon name="x" size={14} />
             </button>
@@ -317,25 +317,25 @@ export default function PatientDetails() {
       <Sheet
         open={!!confirmOrder}
         onClose={() => setConfirmOrder(null)}
-        title="Complete check"
+        title={t('check.completeTitle', 'Complete check')}
         footer={
           <>
-            <button type="button" onClick={() => setConfirmOrder(null)} className="icu-btn icu-btn-outline">Cancel</button>
+            <button type="button" onClick={() => setConfirmOrder(null)} className="icu-btn icu-btn-outline">{t('btn.cancel')}</button>
             <button
               type="button"
               onClick={() => confirmOrder && handleCompleteCheck(confirmOrder.id)}
               className="icu-btn icu-btn-success"
             >
-              <Icon name="check" size={14} /> Yes, complete
+              <Icon name="check" size={14} /> {t('check.yesComplete', 'Yes, complete')}
             </button>
           </>
         }
       >
         {confirmOrder && (
           <p style={{ fontSize: 14, color: 'var(--ink-2)', margin: 0 }}>
-            Mark <b style={{ color: 'var(--ink)' }}>
+            {t('check.markPrefix', 'Mark')} <b style={{ color: 'var(--ink)' }}>
               {(confirmOrder.details as any)?.notificationText || confirmOrder.title}
-            </b> as checked and dismiss this reminder?
+            </b> {t('check.markSuffix', 'as checked and dismiss this reminder?')}
           </p>
         )}
       </Sheet>

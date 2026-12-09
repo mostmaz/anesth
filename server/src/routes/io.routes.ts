@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import prisma from '../prisma';
 import { requireRole } from '../middleware/auth';
-import { BadRequest, oneOf, optionalString, requiredNumber, requiredString, sendError } from '../lib/validate';
+import { BadRequest, CHARTED_TIME_MAX_AGE_HOURS, oneOf, optionalPastDate, optionalString, requiredNumber, requiredString, sendError } from '../lib/validate';
 import { IO_AMOUNT_LIMIT } from '../shared/ranges';
 
 const router = Router();
@@ -38,7 +38,9 @@ router.post('/', async (req, res) => {
                 type: oneOf(b.type, 'Type', ['INPUT', 'OUTPUT'] as const),
                 category: requiredString(b.category, 'Category', 120),
                 amount,
-                notes: optionalString(b.notes, 'Notes', 500)
+                notes: optionalString(b.notes, 'Notes', 500),
+                // Entries saved on a phone while offline keep their bedside time.
+                timestamp: optionalPastDate(b.timestamp, 'Time', CHARTED_TIME_MAX_AGE_HOURS) || new Date()
             },
             include: { user: { select: { name: true } } }
         });

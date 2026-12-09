@@ -14,8 +14,6 @@ export const ocrService = {
 
         try {
             const genAI = new GoogleGenerativeAI(API_KEY);
-            // Defaulting to gemini-2.0-flash
-            const model = genAI.getGenerativeModel({ model: 'gemini-2.0-flash' });
 
             if (!fs.existsSync(filePath)) {
                 console.error("ocrService: File not found at:", filePath);
@@ -23,6 +21,8 @@ export const ocrService = {
             }
 
             const imageBuffer = fs.readFileSync(filePath);
+            // Inline uploads are limited to about 20 MB per request.
+            if (imageBuffer.length > 14 * 1024 * 1024) throw new Error('File is too large to read (over 14 MB)');
             const imageBase64 = imageBuffer.toString('base64');
             console.log("ocrService: Image read successfully, size:", imageBuffer.length);
 
@@ -71,7 +71,10 @@ export const ocrService = {
             const extension = filePath.split('.').pop()?.toLowerCase();
             const mimeType = extension === 'pdf' ? 'application/pdf' : (extension === 'png' ? 'image/png' : 'image/jpeg');
 
-            const modelNames = ['gemini-2.0-flash', 'gemini-2.5-pro'];
+            // Tried in order; a model that is retired or over its quota falls through
+            // to the next. "gemini-flash-latest" follows Google's current Flash model.
+            const modelNames = (process.env.GEMINI_MODELS || 'gemini-flash-latest,gemini-2.5-flash,gemini-2.5-pro')
+                .split(',').map(m => m.trim()).filter(Boolean);
             let lastError: any = null;
 
             for (const modelName of modelNames) {
@@ -82,7 +85,7 @@ export const ocrService = {
                         prompt,
                         {
                             inlineData: {
-                                data: imageBase64.substring(0, 1000000), // Safety check, though Gemini handles large files
+                                data: imageBase64,
                                 mimeType: mimeType
                             }
                         }

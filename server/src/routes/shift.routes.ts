@@ -1,6 +1,7 @@
 
 import { Router } from 'express';
 import prisma from '../prisma';
+import { requireRole } from '../middleware/auth';
 
 const router = Router();
 
@@ -82,7 +83,10 @@ router.get('/staff-on-duty', async (req, res) => {
 // POST start a new shift
 router.post('/start', async (req, res) => {
     try {
-        const { userId, type } = req.body; // 'DAY' or 'NIGHT'
+        // A shift is started by the person working it: the signed-in user.
+        const userId = req.user!.id;
+        const type = req.body?.type; // 'DAY' or 'NIGHT'
+        if (type !== 'DAY' && type !== 'NIGHT') return res.status(400).json({ error: 'Shift type must be DAY or NIGHT' });
 
         // Idempotent: if the user already has an active shift, don't error — return it
         // (this is what caused intermittent "Failed to start shift" when a shift from a
@@ -127,6 +131,12 @@ router.post('/start', async (req, res) => {
 router.patch('/:id/end', async (req, res) => {
     try {
         const { id } = req.params;
+        const existing = await prisma.shift.findUnique({ where: { id } });
+        if (!existing) return res.status(404).json({ error: 'Shift not found' });
+        // People end their own shift; a doctor can end a nurse's (e.g. one left open).
+        if (existing.userId !== req.user!.id && req.user!.role === 'NURSE') {
+            return res.status(403).json({ error: 'You can only end your own shift' });
+        }
         const shift = await prisma.shift.update({
             where: { id },
             data: {
@@ -148,7 +158,7 @@ router.patch('/:id/end', async (req, res) => {
 });
 
 // POST force end all active shifts for everyone
-router.post('/end-all', async (req, res) => {
+router.post('/end-all', requireRole('SENIOR'), async (req, res) => {
     try {
         await prisma.shift.updateMany({
             where: { isActive: true },

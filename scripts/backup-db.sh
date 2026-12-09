@@ -1,5 +1,5 @@
 #!/bin/sh
-# Nightly database backup. Runs on the droplet from cron (see scripts/README-deploy.md).
+# Nightly database backup. Runs on the droplet from cron (see DEPLOY.md).
 #
 # Keeps 14 daily dumps and the dump from the first day of each month for a year.
 # These live on the same disk as the database: enable DigitalOcean Backups (or
