@@ -3,9 +3,13 @@
 
 import { create } from 'zustand';
 import * as api from '../api/endpoints';
-import { setToken, setUnauthorizedHandler } from '../api/client';
+import { ApiError, isNetworkError, setNetworkListener, setToken, setUnauthorizedHandler } from '../api/client';
 import { setFileToken } from '../api/config';
 import { unregisterFcm } from '../notifications/fcm';
+import { clearSession, hasSavedSession, loadSession, saveSession } from '../offline/session';
+import { flushQueue as flushWriteQueue, loadQueue, pendingCount, sendOrQueue, subscribeQueue } from '../offline/queue';
+import { sendOnce } from '../offline/retryKey';
+import { vitalsProblems } from '../shared/ranges';
 import {
   realPatientToDesign, realUserToDesign, realVitalToDesign, realMedToDesign,
   realOrderToDesign, realIOToDesign, realInvestigationToDesign,
@@ -34,6 +38,15 @@ export interface VitalRecord {
   temp: number;
   rr: number;
   rbs: number;
+  // Neurological, sedation and pain scores charted with the observation.
+  gcsEye?: number | null;
+  gcsVerbal?: number | null;
+  gcsMotor?: number | null;
+  gcsIntubated?: boolean;
+  rass?: number | null;
+  painScore?: number | null;
+  painScale?: string | null;
+  by?: string;
 }
 
 export interface LiveReading {
@@ -43,9 +56,12 @@ export interface LiveReading {
 export interface MedHistory {
   id: string;
   t: Date;
-  status: 'Given' | 'Missed' | 'Withheld';
+  // Given | Held | NotGiven | Missed | Withheld | Scheduled | Paused | Resumed
+  status: string;
   by: string;
   dose: string;
+  // When the entry was typed in (later than `t` for a late entry).
+  chartedAt?: Date;
 }
 
 export interface Medication {
@@ -81,6 +97,7 @@ export interface Investigation {
   params: Array<[string, string, boolean]>;
   impression: string;
   imageUrl?: string;   // attached image/PDF (server-relative path)
+  result?: any;        // the values as stored on the server (used by the scores)
 }
 
 export interface OrderItem {
@@ -127,6 +144,8 @@ export interface Ventilator {
   vt: number;
   ps: number;
   ie: string;
+  plateau?: number | null;  // plateau pressure, cmH2O
+  pao2?: number | null;     // arterial PaO2 (mmHg) from the ABG at these settings
 }
 
 export interface ClinicalNote {
@@ -137,6 +156,7 @@ export interface ClinicalNote {
   role: Role;
   t: Date;
   content: string;
+  kind?: string;   // data.kind from the server, e.g. 'ROUND'
 }
 
 export interface Consultation {
@@ -179,6 +199,13 @@ export interface Patient {
   color: string;
   diagnosis: string;
   comorbidities: string[];
+  // Basics used for dosing, tidal-volume targets and prescribing warnings.
+  dob?: Date | null;
+  weightKg?: number | null;
+  heightCm?: number | null;
+  allergies: string[];
+  // true = asked and none known; false with an empty list = not recorded yet.
+  noKnownAllergies: boolean;
   doctor: string;
   specialty: string;
   admittedAt: Date;
@@ -222,6 +249,7 @@ function emptyPatient(p: Partial<Patient>): Patient {
     skinAssessments: [], ventilator: [], notes: [], interventions: [],
     consultations: [], handovers: [], events: [],
     fluidBalance: { in12h: 0, out12h: 0 },
+    allergies: [], noKnownAllergies: false,
     ...p,
   } as Patient;
 }
@@ -243,6 +271,7 @@ function makePatients(): Patient[] {
     comorbidities: ['HTN', 'T2DM', 'IHD', 'CKD-3'],
     doctor: 'Dr. Sara Ahmed', specialty: 'Pulmonology',
     admittedAt: minutesAgo(60 * 38), assignedNurseId: 'u3', ventilated: true,
+    weightKg: 82, heightCm: 174, allergies: ['Penicillin'], noKnownAllergies: false,
   });
   const p2 = emptyPatient({
     id: 'p2', name: 'Yathrib Najjar', mrn: 'ICU-1051-B', age: 71, gender: 'F',
@@ -251,6 +280,7 @@ function makePatients(): Patient[] {
     comorbidities: ['HTN', 'T2DM', 'Stroke 2019'],
     doctor: 'Dr. Henrik Vogt', specialty: 'Cardiothoracic',
     admittedAt: minutesAgo(60 * 96), assignedNurseId: 'u3', ventilated: false,
+    weightKg: 64, heightCm: 158, noKnownAllergies: true,
   });
   const p3 = emptyPatient({
     id: 'p3', name: 'Talal Ibrahim', mrn: 'ICU-1066-C', age: 42, gender: 'M',
@@ -354,7 +384,7 @@ function makePatients(): Patient[] {
     { id: 'sk3', part: 'Chest', side: 'FRONT', type: 'Dressing', t: minutesAgo(60 * 30), by: 'Layla Nasser', notes: 'CV line dressing dry & intact.' },
   ];
   p1.ventilator = [
-    { id: 'vn1', t: minutesAgo(60), mode: 'SIMV-PC', rate: 16, fio2: 60, peep: 8, vt: 420, ps: 12, ie: '1:2' },
+    { id: 'vn1', t: minutesAgo(60), mode: 'SIMV-PC', rate: 16, fio2: 60, peep: 8, vt: 420, ps: 12, ie: '1:2', plateau: 24, pao2: 82 },
     { id: 'vn2', t: minutesAgo(180), mode: 'SIMV-PC', rate: 16, fio2: 70, peep: 10, vt: 410, ps: 12, ie: '1:2' },
     { id: 'vn3', t: minutesAgo(420), mode: 'AC-VC', rate: 18, fio2: 80, peep: 12, vt: 400, ps: 14, ie: '1:1.5' },
   ];
@@ -462,6 +492,17 @@ export interface ICUState {
   lang: 'en' | 'ar';
   setLang: (l: 'en' | 'ar') => void;
 
+  // Scheduled doses that are overdue right now, per patient (live mode).
+  overdueDoses: api.RealOverdueDose[];
+  // Connection state: true after a request failed to reach the server.
+  offline: boolean;
+  // When the server last answered (ms); shown in the offline banner.
+  lastOnlineAt: number | null;
+  // Entries charted offline that are still waiting to be sent.
+  pendingWrites: number;
+  // True at launch while a remembered session is being restored.
+  restoring: boolean;
+
   // actions
   signIn: (u: MockUser) => void;
   signOut: () => void;
@@ -476,8 +517,12 @@ export interface ICUState {
   setMode: (m: DataMode) => void;
 
   // Live API actions
-  realLogin: (username: string, password: string) => Promise<void>;
+  realLogin: (username: string, password: string, remember?: boolean) => Promise<void>;
+  restoreSession: () => Promise<void>;
   changePasswordLive: (currentPassword: string, newPassword: string) => Promise<void>;
+  loadOverdue: () => Promise<void>;
+  // Sends the entries charted offline; returns how many are still waiting.
+  flushQueue: () => Promise<number>;
   loadPatients: () => Promise<void>;
   loadPatient: (id: string) => Promise<void>;
   loadVitals: (id: string) => Promise<void>;
@@ -494,8 +539,15 @@ export interface ICUState {
   loadTab: (id: string, tab: string) => Promise<void>;
 
   // Live mutations
-  addVitalLive: (patientId: string, input: Partial<VitalRecord>) => Promise<void>;
-  administerMedLive: (patientId: string, medicationId: string, dose?: string, dilution?: string, administeredAt?: string) => Promise<void>;
+  // 'saved' | 'queued' (kept on the phone until the connection returns) | 'failed'
+  addVitalLive: (patientId: string, input: Partial<VitalRecord>) => Promise<'saved' | 'queued' | 'failed'>;
+  administerMedLive: (
+    patientId: string, medicationId: string, dose?: string, dilution?: string, administeredAt?: string,
+    status?: api.AdministerInput['status'],
+    // quiet: no "saved" toast (the caller reports several entries at once).
+    quiet?: boolean,
+  ) => Promise<'saved' | 'queued' | 'failed'>;
+  updatePatientBasicsLive: (patientId: string, input: api.PatientBasicsInput) => Promise<boolean>;
   discontinueMedLive: (patientId: string, medicationId: string) => Promise<void>;
   updateMedLive: (patientId: string, medicationId: string, input: {
     dose?: string; route?: string; frequency?: string; infusionRate?: string; otherInstructions?: string; dilution?: string;
@@ -503,9 +555,11 @@ export interface ICUState {
   prescribeMedLive: (patientId: string, input: {
     name: string; dose?: string; route: string; frequency: string;
     infusionRate?: string; dilution?: number; durationReminder?: number; otherInstructions?: string;
-  }) => Promise<void>;
+    // true when the prescriber already saw and ticked the allergy warning.
+    allergyReviewed?: boolean;
+  }) => Promise<boolean>; // false = not saved (the reason was shown)
   updateOrderStatusLive: (patientId: string, orderId: string, status: OrderItem['status']) => Promise<void>;
-  addIOLive: (patientId: string, input: { type: 'IN' | 'OUT'; category: string; amount: number; notes?: string }) => Promise<void>;
+  addIOLive: (patientId: string, input: { type: 'IN' | 'OUT'; category: string; amount: number; notes?: string }, quiet?: boolean) => Promise<'saved' | 'queued' | 'failed'>;
   createNoteLive: (patientId: string, input: { type: string; title: string; content: string }) => Promise<void>;
   dischargePatientLive: (patientId: string) => Promise<void>;
   assignPatientLive: (patientId: string) => Promise<void>;
@@ -517,7 +571,10 @@ export interface ICUState {
     impression?: string;
     conductedAt?: string;
   }) => Promise<void>;
-  addVentilatorLive: (patientId: string, input: { mode: string; rate: number; fio2: number; ie: string; ps: number; vt: number; timestamp?: string }) => Promise<void>;
+  addVentilatorLive: (patientId: string, input: {
+    mode: string; rate: number; fio2: number; ie: string; ps: number; vt: number;
+    peep?: number; plateau?: number; pao2?: number; timestamp?: string;
+  }) => Promise<boolean>;
   addConsultationLive: (patientId: string, input: { doctorName: string; specialty: string; notes?: string; imageUrl?: string }) => Promise<void>;
   addSkinLive: (patientId: string, input: { bodyPart: string; view: 'FRONT' | 'BACK'; type: 'LESION' | 'DRESSING'; notes?: string; imageUrl?: string }) => Promise<void>;
   createHandoverLive: (patientId: string, data: Record<string, any>) => Promise<void>;
@@ -551,6 +608,11 @@ export const useICU = create<ICUState>((set, get) => {
     loadedTabs: {},
     lang: 'en',
     setLang: (lang) => set({ lang }),
+    overdueDoses: [],
+    offline: false,
+    lastOnlineAt: null,
+    pendingWrites: 0,
+    restoring: true,
 
     signIn: (u) => set({
       user: u,
@@ -560,13 +622,22 @@ export const useICU = create<ICUState>((set, get) => {
       patients: makePatients(),
     }),
     signOut: () => {
+      // Entries charted offline stay on the phone; say so, because they only go
+      // out when the same person signs in here again.
+      const unsent = get().mode === 'live' ? pendingCount(get().user?.id) : 0;
+      if (unsent > 0) {
+        get().pushToast({ tone: 'warn', msg: `${unsent} entr${unsent === 1 ? 'y is' : 'ies are'} still waiting to be sent — sign in again on this phone to send ${unsent === 1 ? 'it' : 'them'}` });
+      }
       // Stop this device from receiving pushes while signed out.
       unregisterFcm().catch(() => {});
       setToken(null);
       setFileToken(null);
+      // Forget a remembered session too; entries still waiting to be sent stay
+      // on the phone and go out when the same person signs in again.
+      clearSession().catch(() => {});
       set({
         user: null, view: 'login', patientId: null, mustChangePassword: false,
-        patients: [], liveReadings: {}, loadedTabs: {},
+        patients: [], liveReadings: {}, loadedTabs: {}, overdueDoses: [], pendingWrites: 0,
       });
     },
     setView: (view) => set({ view }),
@@ -581,6 +652,8 @@ export const useICU = create<ICUState>((set, get) => {
       if (mode === 'live' && patientId) loadTab(patientId, t);
     },
     pushToast: (t) => {
+      // The same message is not stacked twice (e.g. several entries queued at once).
+      if (get().toasts.some(x => x.msg === t.msg)) return;
       const id = 't' + Date.now() + Math.random();
       set((s) => ({ toasts: [...s.toasts, { id, ...t }] }));
       setTimeout(() => {
@@ -639,10 +712,17 @@ export const useICU = create<ICUState>((set, get) => {
     },
 
     // ── Live API actions ───────────────────────
-    realLogin: async (username, password) => {
+    realLogin: async (username, password, remember = false) => {
       const res = await api.login(username, password);
       setToken(res.token);
       setFileToken(res.fileToken ?? null);
+      _session = { token: res.token, fileToken: res.fileToken ?? null, user: res.user };
+      // Only kept on the phone when the person asked for it at sign-in.
+      if (remember) {
+        saveSession({ token: res.token, fileToken: res.fileToken ?? null, user: res.user, mustChangePassword: !!res.mustChangePassword }).catch(() => {});
+      } else {
+        clearSession().catch(() => {});
+      }
       const u = realUserToDesign(res.user);
       set({
         user: u,
@@ -653,8 +733,39 @@ export const useICU = create<ICUState>((set, get) => {
         patients: [],
         liveReadings: {},
         loadedTabs: {},
+        pendingWrites: pendingCount(u.id),
       });
       await get().loadPatients();
+      get().flushQueue().catch(() => {});
+    },
+
+    // At launch: sign back in from the session kept in the device keystore.
+    restoreSession: async () => {
+      try {
+        await loadQueue();
+        const saved = await loadSession();
+        if (!saved) return;
+        setToken(saved.token);
+        setFileToken(saved.fileToken);
+        _session = { token: saved.token, fileToken: saved.fileToken, user: saved.user };
+        const u = realUserToDesign(saved.user);
+        set({
+          user: u,
+          mustChangePassword: !!saved.mustChangePassword,
+          view: 'dashboard',
+          shift: { type: 'DAY', startTime: new Date() },
+          mode: 'live',
+          patients: [],
+          liveReadings: {},
+          loadedTabs: {},
+          pendingWrites: pendingCount(u.id),
+        });
+        // If the server no longer accepts the session this ends in a 401,
+        // which signs out and forgets it (see the handler below).
+        get().loadPatients().then(() => get().flushQueue()).catch(() => {});
+      } finally {
+        set({ restoring: false });
+      }
     },
 
     changePasswordLive: async (currentPassword, newPassword) => {
@@ -663,7 +774,55 @@ export const useICU = create<ICUState>((set, get) => {
       const res = await api.changePassword(currentPassword, newPassword);
       if (res.token) setToken(res.token);
       if (res.fileToken) setFileToken(res.fileToken);
+      if (_session && res.token) {
+        _session = { ..._session, token: res.token, fileToken: res.fileToken ?? _session.fileToken };
+        // Keep a remembered session working with the new tokens.
+        if (await hasSavedSession()) {
+          saveSession({ ..._session, mustChangePassword: false }).catch(() => {});
+        }
+      }
       set({ mustChangePassword: false, view: 'dashboard' });
+    },
+
+    loadOverdue: async () => {
+      if (get().mode !== 'live' || !get().user) return;
+      try {
+        const list = await api.getOverdueDoses();
+        set({ overdueDoses: Array.isArray(list) ? list : [] });
+      } catch {
+        // The dashboard simply keeps the last known list.
+      }
+    },
+
+    flushQueue: async () => {
+      const u = get().user;
+      if (!u || get().mode !== 'live') return 0;
+      if (pendingCount(u.id) === 0) return 0;
+      // One run at a time: a second caller just learns how many are left.
+      if (_flushRunning) return pendingCount(u.id);
+      _flushRunning = true;
+      let res;
+      try {
+        res = await flushWriteQueue(u.id);
+      } finally {
+        _flushRunning = false;
+      }
+      if (res.sent.length) {
+        get().pushToast({ tone: 'ok', msg: `${res.sent.length} saved entr${res.sent.length === 1 ? 'y' : 'ies'} sent` });
+        // Refresh what the sent entries changed.
+        const ids = Array.from(new Set(res.sent.map(i => i.patientId)));
+        ids.forEach(id => {
+          const kinds = new Set(res.sent.filter(i => i.patientId === id).map(i => i.kind));
+          if (kinds.has('vitals')) get().loadVitals(id);
+          if (kinds.has('io') || kinds.has('administer')) get().loadIO(id);
+          if (kinds.has('administer')) get().loadMar(id);
+        });
+      }
+      res.dropped.forEach(d => get().pushToast({
+        tone: 'crit',
+        msg: `Not saved — ${d.item.label} for ${d.item.patientName}: ${d.message}. Please enter it again.`,
+      }));
+      return res.remaining;
     },
 
     loadPatients: async () => {
@@ -695,8 +854,9 @@ export const useICU = create<ICUState>((set, get) => {
           liveReadings[p.id] = prevReadings[p.id] || { hr: 0, sys: 0, dia: 0, spo: 0, temp: 0, rr: 0, rbs: 0, t: new Date() };
         });
         set({ patients: mapped, liveReadings });
+        get().loadOverdue();
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Failed to load patients: ${e?.message || 'error'}` });
+        loadFailed(get, 'Failed to load patients', e);
       } finally {
         set({ loadingPatients: false });
       }
@@ -717,7 +877,7 @@ export const useICU = create<ICUState>((set, get) => {
           set({ patients: [...patients, mapped] });
         }
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Failed to load patient: ${e?.message || 'error'}` });
+        loadFailed(get, 'Failed to load patient', e);
       }
     },
 
@@ -733,7 +893,7 @@ export const useICU = create<ICUState>((set, get) => {
         set({ liveReadings: { ...liveReadings, [id]: vitalsToLiveReading(mapped) } });
         markLoaded(set, get, id, 'vitals');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Vitals: ${e?.message || 'error'}` });
+        loadFailed(get, 'Vitals', e);
       }
     },
 
@@ -744,7 +904,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, medications: meds }));
         markLoaded(set, get, id, 'mar');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `MAR: ${e?.message || 'error'}` });
+        loadFailed(get, 'MAR', e);
       }
     },
 
@@ -755,7 +915,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, orders: mapped }));
         markLoaded(set, get, id, 'orders');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Orders: ${e?.message || 'error'}` });
+        loadFailed(get, 'Orders', e);
       }
     },
 
@@ -767,7 +927,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, io: mapped, fluidBalance: balance }));
         markLoaded(set, get, id, 'io');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `I/O: ${e?.message || 'error'}` });
+        loadFailed(get, 'I/O', e);
       }
     },
 
@@ -778,7 +938,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, investigations: mapped }));
         markLoaded(set, get, id, 'labs');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Labs: ${e?.message || 'error'}` });
+        loadFailed(get, 'Labs', e);
       }
     },
 
@@ -789,7 +949,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, notes: mapped }));
         markLoaded(set, get, id, 'notes');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Notes: ${e?.message || 'error'}` });
+        loadFailed(get, 'Notes', e);
       }
     },
 
@@ -800,7 +960,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, skinAssessments: mapped }));
         markLoaded(set, get, id, 'nursing');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Skin: ${e?.message || 'error'}` });
+        loadFailed(get, 'Skin', e);
       }
     },
 
@@ -811,7 +971,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, ventilator: mapped }));
         markLoaded(set, get, id, 'ventilator');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Ventilator: ${e?.message || 'error'}` });
+        loadFailed(get, 'Ventilator', e);
       }
     },
 
@@ -822,7 +982,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, consultations: mapped }));
         markLoaded(set, get, id, 'consultation');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Consultations: ${e?.message || 'error'}` });
+        loadFailed(get, 'Consultations', e);
       }
     },
 
@@ -833,7 +993,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, handovers: mapped }));
         markLoaded(set, get, id, 'handover');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Handover: ${e?.message || 'error'}` });
+        loadFailed(get, 'Handover', e);
       }
     },
 
@@ -844,7 +1004,7 @@ export const useICU = create<ICUState>((set, get) => {
         updatePatient(set, get, id, p => ({ ...p, events: mapped }));
         markLoaded(set, get, id, 'events');
       } catch (e: any) {
-        get().pushToast({ tone: 'crit', msg: `Events: ${e?.message || 'error'}` });
+        loadFailed(get, 'Events', e);
       }
     },
 
@@ -879,34 +1039,101 @@ export const useICU = create<ICUState>((set, get) => {
 
     // ── Live mutations ──────────────────────────
     addVitalLive: async (patientId, input) => {
+      const u = get().user;
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return 'failed'; }
+      const body: api.VitalInput = {
+        patientId,
+        heartRate: input.hr ?? undefined,
+        bpSys: input.sys ?? undefined,
+        bpDia: input.dia ?? undefined,
+        spo2: input.spo ?? undefined,
+        temp: input.temp ?? undefined,
+        rr: input.rr ?? undefined,
+        rbs: input.rbs ?? undefined,
+        gcsEye: input.gcsEye ?? undefined,
+        gcsVerbal: input.gcsIntubated ? undefined : (input.gcsVerbal ?? undefined),
+        gcsMotor: input.gcsMotor ?? undefined,
+        gcsIntubated: input.gcsIntubated || undefined,
+        rass: input.rass ?? undefined,
+        painScore: input.painScore ?? undefined,
+        painScale: input.painScore != null ? (input.painScale || 'NRS') : undefined,
+        // Bedside time, so an entry sent later is not stamped with the send time.
+        timestamp: new Date().toISOString(),
+      };
+      // Catch typing slips (a heart rate of 800) before anything is sent or queued.
+      const problems = vitalsProblems(body as unknown as Record<string, unknown>);
+      if (problems.length) { get().pushToast({ tone: 'crit', msg: problems.join('. ') }); return 'failed'; }
       try {
-        await api.addVital({
-          patientId,
-          heartRate: input.hr ?? undefined,
-          bpSys: input.sys ?? undefined,
-          bpDia: input.dia ?? undefined,
-          spo2: input.spo ?? undefined,
-          temp: input.temp ?? undefined,
-          rr: input.rr ?? undefined,
-          rbs: input.rbs ?? undefined,
+        const res = await sendOrQueue({
+          kind: 'vitals', path: '/vitals', body: body as unknown as Record<string, any>, label: 'Vitals',
+          patientId, patientName: patientName(get, patientId), userId: u.id,
         });
+        if (res.queued) {
+          get().pushToast({ tone: 'warn', msg: 'No connection — vitals kept on this phone and will be sent automatically' });
+          return 'queued';
+        }
         await get().loadVitals(patientId);
         get().pushToast({ tone: 'ok', msg: 'Vitals recorded' });
+        return 'saved';
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: `Add vitals: ${e?.message || 'error'}` });
+        return 'failed';
       }
     },
 
-    administerMedLive: async (patientId, medicationId, dose, dilution, administeredAt) => {
+    administerMedLive: async (patientId, medicationId, dose, dilution, administeredAt, status = 'Given', quiet = false) => {
+      const u = get().user;
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return 'failed'; }
+      const med = get().patients.find(p => p.id === patientId)?.medications.find(m => m.id === medicationId);
+      const body: api.AdministerInput = {
+        patientId, medicationId, status, dose, dilution,
+        // Always carry the bedside time, so an entry sent later keeps it.
+        administeredAt: administeredAt || new Date().toISOString(),
+      };
       try {
-        const u = get().user;
-        if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return; }
-        await api.administerMedication({ patientId, medicationId, status: 'Given', dose, dilution, userId: u.id, administeredAt });
+        const res = await sendOrQueue({
+          kind: 'administer', path: '/medications/administer', body: body as unknown as Record<string, any>,
+          label: `${med?.name || 'Medication'}${dose ? ` ${dose}` : ''}`,
+          patientId, patientName: patientName(get, patientId), userId: u.id,
+        });
+        if (res.queued) {
+          // Show it in the chart straight away, marked as waiting to be sent.
+          updatePatient(set, get, patientId, p => ({
+            ...p,
+            medications: p.medications.map(m => m.id !== medicationId ? m : {
+              ...m,
+              history: [{ id: `pending-${Date.now()}`, t: new Date(body.administeredAt!), status, by: `${u.name} · not sent yet`, dose: dose || '' }, ...m.history],
+            }),
+          }));
+          get().pushToast({ tone: 'warn', msg: 'No connection — entry kept on this phone and will be sent automatically' });
+          return 'queued';
+        }
         // A dilution volume becomes an I/O intake on the server — refresh I/O so it shows.
         await Promise.all([get().loadMar(patientId), ...(dilution ? [get().loadIO(patientId)] : [])]);
-        get().pushToast({ tone: 'ok', msg: 'Medication administered' });
+        get().loadOverdue();
+        if (status === 'Given' && !quiet) get().pushToast({ tone: 'ok', msg: 'Medication administered' });
+        return 'saved';
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: `Administer: ${e?.message || 'error'}` });
+        return 'failed';
+      }
+    },
+
+    updatePatientBasicsLive: async (patientId, input) => {
+      try {
+        const real = await api.updatePatient(patientId, input);
+        updatePatient(set, get, patientId, p => ({
+          ...p,
+          weightKg: real.weightKg ?? null,
+          heightCm: real.heightCm ?? null,
+          allergies: real.allergies || [],
+          noKnownAllergies: !!real.noKnownAllergies,
+        }));
+        get().pushToast({ tone: 'ok', msg: 'Patient details saved' });
+        return true;
+      } catch (e: any) {
+        get().pushToast({ tone: 'crit', msg: e?.message || 'Could not save patient details' });
+        return false;
       }
     },
 
@@ -922,7 +1149,7 @@ export const useICU = create<ICUState>((set, get) => {
 
     prescribeMedLive: async (patientId, input) => {
       try {
-        await api.prescribeMedication({
+        const order = {
           patientId,
           name: input.name,
           dose: input.dose,
@@ -932,12 +1159,26 @@ export const useICU = create<ICUState>((set, get) => {
           dilution: input.dilution,
           durationReminder: input.durationReminder,
           otherInstructions: input.otherInstructions,
-          startedAt: new Date().toISOString(),
-        });
+        };
+        // If the reply is lost and Add is pressed again, the same order goes out
+        // under the same key, so the drug cannot land on the chart twice.
+        const saved = await sendOnce(
+          `prescribe|${JSON.stringify(order)}`,
+          key => api.prescribeMedication({ ...order, startedAt: new Date().toISOString() }, key),
+        );
         await get().loadMar(patientId);
         get().pushToast({ tone: 'ok', msg: 'Medication added' });
+        // The server checks against the allergies it has on record; if it found
+        // one this phone did not show (recorded after the chart was opened),
+        // say so and refresh the patient.
+        if (saved?.allergyWarnings?.length && !input.allergyReviewed) {
+          get().pushToast({ tone: 'crit', msg: `Allergy warning — ${saved.allergyWarnings[0].reason}` });
+          get().loadPatient(patientId);
+        }
+        return true;
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: `Add medication: ${e?.message || 'error'}` });
+        return false;
       }
     },
 
@@ -963,22 +1204,33 @@ export const useICU = create<ICUState>((set, get) => {
       }
     },
 
-    addIOLive: async (patientId, input) => {
+    addIOLive: async (patientId, input, quiet = false) => {
+      const u = get().user;
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return 'failed'; }
+      const body: api.IOInput = {
+        patientId,
+        type: input.type === 'IN' ? 'INPUT' : 'OUTPUT',
+        category: input.category,
+        amount: input.amount,
+        notes: input.notes || undefined,
+        timestamp: new Date().toISOString(),
+      };
       try {
-        const u = get().user;
-        if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return; }
-        await api.addIO({
-          patientId,
-          userId: u.id,
-          type: input.type === 'IN' ? 'INPUT' : 'OUTPUT',
-          category: input.category,
-          amount: input.amount,
-          notes: input.notes,
+        const res = await sendOrQueue({
+          kind: 'io', path: '/io', body: body as unknown as Record<string, any>,
+          label: `${input.type === 'IN' ? 'Intake' : 'Output'} ${input.amount} mL`,
+          patientId, patientName: patientName(get, patientId), userId: u.id,
         });
+        if (res.queued) {
+          get().pushToast({ tone: 'warn', msg: 'No connection — entry kept on this phone and will be sent automatically' });
+          return 'queued';
+        }
         await get().loadIO(patientId);
-        get().pushToast({ tone: 'ok', msg: 'I/O entry recorded' });
+        if (!quiet) get().pushToast({ tone: 'ok', msg: 'I/O entry recorded' });
+        return 'saved';
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: `I/O: ${e?.message || 'error'}` });
+        return 'failed';
       }
     },
 
@@ -1055,13 +1307,15 @@ export const useICU = create<ICUState>((set, get) => {
 
     addVentilatorLive: async (patientId, input) => {
       const u = get().user;
-      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return; }
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return false; }
       try {
-        await api.addVentilator({ patientId, userId: u.id, ...input });
+        await api.addVentilator({ patientId, ...input });
         await get().loadVentilator(patientId);
         get().pushToast({ tone: 'ok', msg: 'Ventilator settings recorded' });
+        return true;
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: `Ventilator: ${e?.message || 'error'}` });
+        return false;
       }
     },
 
@@ -1121,6 +1375,23 @@ export const useICU = create<ICUState>((set, get) => {
     },
   };
 });
+
+// The signed-in session as issued by the server (kept so a remembered session
+// can be re-saved when its tokens change).
+let _session: { token: string; fileToken: string | null; user: api.RealUser } | null = null;
+let _flushRunning = false;
+
+// A failed load: say so, unless it is only the connection — the offline banner
+// already tells the user, and the data loaded earlier stays on screen.
+function loadFailed(get: any, label: string, e: any) {
+  if (isNetworkError(e)) return;
+  if (e instanceof ApiError && e.status === 401) return; // the sign-out handler speaks
+  get().pushToast({ tone: 'crit', msg: `${label}: ${e?.message || 'error'}` });
+}
+
+function patientName(get: any, id: string): string {
+  return get().patients.find((p: Patient) => p.id === id)?.name || 'patient';
+}
 
 // ── store update helpers ────────────────────────
 function updatePatient(
@@ -1182,8 +1453,30 @@ export function getDueInterventions(p: Patient, alarmsOn: boolean): Intervention
 setUnauthorizedHandler(() => {
   const s = useICU.getState();
   if (!s.user || s.mode !== 'live') return;
-  s.signOut();
+  s.signOut();   // also forgets a remembered session
   s.pushToast({ tone: 'warn', msg: 'Session expired — please sign in again' });
+});
+
+// Connection state. State is only touched when it actually changes, because
+// every screen re-renders on a store update.
+let _lastOnlineAt: number | null = null;
+setNetworkListener((online) => {
+  const s = useICU.getState();
+  if (online) {
+    _lastOnlineAt = Date.now();
+    if (s.offline) useICU.setState({ offline: false, lastOnlineAt: _lastOnlineAt });
+    // Back online: send whatever was charted while disconnected.
+    if (s.user && s.mode === 'live' && s.pendingWrites > 0) s.flushQueue().catch(() => {});
+  } else if (!s.offline) {
+    useICU.setState({ offline: true, lastOnlineAt: _lastOnlineAt });
+  }
+});
+
+// Keep the "waiting to send" count in step with the queue.
+subscribeQueue(() => {
+  const s = useICU.getState();
+  const n = pendingCount(s.user?.id);
+  if (n !== s.pendingWrites) useICU.setState({ pendingWrites: n });
 });
 
 export const fmtTime = (d: Date | string) => {

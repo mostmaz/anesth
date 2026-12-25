@@ -83,6 +83,11 @@ export function realPatientToDesign(p: RealPatient): Patient {
     color: colorFromId(p.id),
     diagnosis: p.diagnosis || latestAdm?.diagnosis || '',
     comorbidities: p.comorbidities || [],
+    dob: p.dob ? new Date(p.dob) : null,
+    weightKg: p.weightKg ?? null,
+    heightCm: p.heightCm ?? null,
+    allergies: p.allergies || [],
+    noKnownAllergies: !!p.noKnownAllergies,
     doctor: '',
     specialty: '',
     admittedAt,
@@ -131,6 +136,14 @@ export function realVitalToDesign(v: RealVital): VitalRecord {
     temp: v.temp ?? 0,
     rr: v.rr ?? 0,
     rbs: v.rbs ?? 0,
+    gcsEye: v.gcsEye ?? null,
+    gcsVerbal: v.gcsVerbal ?? null,
+    gcsMotor: v.gcsMotor ?? null,
+    gcsIntubated: !!v.gcsIntubated,
+    rass: v.rass ?? null,
+    painScore: v.painScore ?? null,
+    painScale: v.painScale ?? null,
+    by: v.user?.name || undefined,
   };
 }
 
@@ -186,6 +199,7 @@ export function realAdminToHistory(a: RealAdministration): MedHistory {
     status: a.status,
     by: a.user?.name || '?',
     dose: a.dose || '',
+    chartedAt: a.chartedAt ? new Date(a.chartedAt) : undefined,
   };
 }
 
@@ -276,6 +290,7 @@ export function realInvestigationToDesign(i: RealInvestigation): Investigation {
     params,
     impression: i.impression || '',
     imageUrl: imageUrl || undefined,
+    result: results && typeof results === 'object' ? results : undefined,
   };
 }
 
@@ -289,6 +304,7 @@ export function realNoteToDesign(n: RealNote): ClinicalNote {
     role: (n.author?.role as Role) || 'NURSE',
     t: new Date(n.createdAt),
     content: n.content || '',
+    kind: n.data && typeof n.data === 'object' ? (n.data as any).kind : undefined,
   };
 }
 
@@ -300,10 +316,12 @@ export function realVentilatorToDesign(v: RealVentilator): Ventilator {
     mode: v.mode,
     rate: v.rate ?? 0,
     fio2: v.fio2 ?? 0,
-    peep: 0, // server model has no PEEP column
+    peep: v.peep ?? 0,
     vt: v.vt ?? 0,
     ps: v.ps ?? 0,
     ie: v.ie || '',
+    plateau: v.plateau ?? null,
+    pao2: v.pao2 ?? null,
   };
 }
 

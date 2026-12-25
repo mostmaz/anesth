@@ -4,14 +4,21 @@ import { useTokens } from '../theme/ThemeContext';
 
 interface FieldProps extends TextInputProps {
   label?: string;
+  // Shown after the label without upper-casing ("×10³/µL" must not become "/ML").
+  unit?: string;
   containerStyle?: ViewStyle;
 }
 
-export function Field({ label, containerStyle, style, ...rest }: FieldProps) {
+export function Field({ label, unit, containerStyle, style, ...rest }: FieldProps) {
   const t = useTokens();
   return (
     <View style={containerStyle}>
-      {label ? <Text style={[styles.label, { color: t.ink3 }]}>{label}</Text> : null}
+      {label ? (
+        <Text style={[styles.label, { color: t.ink3 }]}>
+          {label}
+          {unit ? <Text style={styles.unit}> ({unit})</Text> : null}
+        </Text>
+      ) : null}
       <TextInput
         placeholderTextColor={t.ink4}
         style={[
@@ -36,6 +43,11 @@ const styles = StyleSheet.create({
     textTransform: 'uppercase',
     letterSpacing: 0.6,
     marginBottom: 6,
+  },
+  unit: {
+    textTransform: 'none',
+    fontWeight: '600',
+    letterSpacing: 0,
   },
   input: {
     borderWidth: 1,

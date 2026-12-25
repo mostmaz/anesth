@@ -11,6 +11,7 @@ import { Field } from '../../components/Field';
 import { TabRail } from '../../components/Tabs';
 import * as api from '../../api/endpoints';
 import { getFileUrl } from '../../api/config';
+import { useT } from '../../i18n';
 
 // ICU ward-round systems (system-by-system format).
 const SYSTEMS: Array<{ key: string; label: string; hint: string }> = [
@@ -39,6 +40,7 @@ const emptySystems = (): SystemsMap => SYSTEMS.reduce((a, s) => ({ ...a, [s.key]
 export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: string }) {
   const t = useTokens();
   const ICU = useICU();
+  const { t: tr } = useT();
   const r = useICU(s => s.liveReadings[patient.id]);
 
   const [rounds, setRounds] = useState<api.RealNote[]>([]);
@@ -66,7 +68,9 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
     setLoading(true);
     try {
       const notes = await api.getNotes(patient.id);
-      setRounds(notes.filter(n => n?.data && (n.data as any).kind === 'ROUND'));
+      // New rounds are saved with their own note type; older ones were progress
+      // notes marked with data.kind — both are listed.
+      setRounds(notes.filter(n => n?.type === 'ROUND' || (n?.data && (n.data as any).kind === 'ROUND')));
     } catch {
       // silent — empty list
     } finally {
@@ -89,8 +93,8 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
 
   const save = async () => {
     const u = ICU.user;
-    if (!u) { ICU.pushToast({ tone: 'crit', msg: 'Not signed in' }); return; }
-    if (ICU.mode !== 'live') { ICU.pushToast({ tone: 'warn', msg: 'Switch to Live mode to save' }); return; }
+    if (!u) { ICU.pushToast({ tone: 'crit', msg: tr('roundstab.notSignedIn', 'Not signed in') }); return; }
+    if (ICU.mode !== 'live') { ICU.pushToast({ tone: 'warn', msg: tr('roundstab.liveToSave', 'Switch to Live mode to save') }); return; }
     setBusy(true);
     try {
       const data: RoundData = {
@@ -107,16 +111,16 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
         .concat(plan.trim() ? [`Assessment & Plan: ${plan.trim()}`] : [])
         .join('\n');
       await api.createNote({
-        patientId: patient.id, authorId: u.id, type: 'PROGRESS',
+        patientId: patient.id, type: 'ROUND',
         title: tourType === 'MORNING' ? 'Morning Round' : 'Night Round',
         content: content || `${tourType === 'MORNING' ? 'Morning' : 'Night'} round`,
         data,
       });
-      ICU.pushToast({ tone: 'ok', msg: 'Round saved' });
+      ICU.pushToast({ tone: 'ok', msg: tr('roundstab.saved', 'Round saved') });
       setShowAdd(false);
       load();
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Failed to save round' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('roundstab.saveFailed', 'Failed to save round') });
     } finally {
       setBusy(false);
     }
@@ -128,9 +132,9 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
       const html = buildRoundHtml(patient, round);
       const hosted = await api.hostReport(html, `round-${patient.mrn || patient.id}`);
       await Linking.openURL(getFileUrl(hosted.url));
-      ICU.pushToast({ tone: 'info', msg: 'Opened round — tap ⋮ → Print → Save as PDF' });
+      ICU.pushToast({ tone: 'info', msg: tr('roundstab.printOpened', 'Opened round — tap ⋮ → Print → Save as PDF') });
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Print failed' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('roundstab.printFailed', 'Print failed') });
     } finally {
       setPrintId(null);
     }
@@ -138,22 +142,22 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
 
   const vLine = (v?: RoundData['vitals']) => v
     ? `HR ${v.hr ?? '—'} · BP ${v.sys ?? '—'}/${v.dia ?? '—'} · SpO₂ ${v.spo ?? '—'}% · T ${v.temp ?? '—'}°${v.rr ? ` · RR ${v.rr}` : ''}${v.rbs ? ` · RBS ${v.rbs}` : ''}`
-    : 'No vitals on record';
+    : tr('roundstab.noVitals', 'No vitals on record');
 
   return (
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>Rounds · الجولة</Text>
-          <Text style={{ fontSize: 11, color: t.ink3 }}>{rounds.length} round{rounds.length === 1 ? '' : 's'} recorded</Text>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>{tr('roundstab.title', 'Rounds · الجولة')}</Text>
+          <Text style={{ fontSize: 11, color: t.ink3 }}>{rounds.length} {rounds.length === 1 ? tr('roundstab.roundRecorded', 'round recorded') : tr('roundstab.roundsRecorded', 'rounds recorded')}</Text>
         </View>
-        <Button size="sm" variant="primary" icon="plus" onPress={openAdd}>Add round</Button>
+        <Button size="sm" variant="primary" icon="plus" onPress={openAdd}>{tr('roundstab.addRound', 'Add round')}</Button>
       </View>
 
       {loading
-        ? <Card><Text style={{ textAlign: 'center', color: t.ink3, paddingVertical: 16 }}>Loading…</Text></Card>
+        ? <Card><Text style={{ textAlign: 'center', color: t.ink3, paddingVertical: 16 }}>{tr('roundstab.loading', 'Loading…')}</Text></Card>
         : rounds.length === 0
-          ? <Card><Text style={{ textAlign: 'center', color: t.ink3, paddingVertical: 16 }}>No rounds yet. Tap “Add round”.</Text></Card>
+          ? <Card><Text style={{ textAlign: 'center', color: t.ink3, paddingVertical: 16 }}>{tr('roundstab.none', 'No rounds yet. Tap “Add round”.')}</Text></Card>
           : <View style={{ gap: 8 }}>
               {rounds.map(round => {
                 const d = (round.data || {}) as RoundData;
@@ -165,7 +169,7 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                         <Pill tone={morning ? 'warn' : 'info'}>
                           <Text style={{ color: morning ? t.warnFg : t.infoFg, fontSize: 11, fontWeight: '700' }}>
-                            {morning ? '☀ Morning' : '🌙 Night'}
+                            {morning ? tr('roundstab.morning', '☀ Morning') : tr('roundstab.night', '🌙 Night')}
                           </Text>
                         </Pill>
                         <Text style={{ fontSize: 12, color: t.ink3, marginLeft: 'auto' }}>
@@ -173,14 +177,14 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
                         </Text>
                       </View>
                       <Text style={{ fontSize: 11, color: t.ink3, marginTop: 6 }}>{vLine(d.vitals)}</Text>
-                      <Text style={{ fontSize: 10, color: t.ink4, marginTop: 2 }}>By {round.author?.name || '—'}</Text>
+                      <Text style={{ fontSize: 10, color: t.ink4, marginTop: 2 }}>{tr('roundstab.by', 'By')} {round.author?.name || '—'}</Text>
                     </Pressable>
 
                     {open && (
                       <View style={{ marginTop: 10, gap: 6 }}>
                         {d.infusions && d.infusions.length > 0 && (
                           <Text style={{ fontSize: 12, color: t.ink2 }}>
-                            <Text style={{ fontWeight: '700' }}>Infusions: </Text>
+                            <Text style={{ fontWeight: '700' }}>{tr('roundstab.infusions', 'Infusions')}: </Text>
                             {d.infusions.map(i => `${i.name} (${i.rate})`).join(' · ')}
                           </Text>
                         )}
@@ -189,17 +193,17 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
                         ) : null}
                         {SYSTEMS.map(s => (d.systems?.[s.key] || '').trim() ? (
                           <Text key={s.key} style={{ fontSize: 12, color: t.ink2 }}>
-                            <Text style={{ fontWeight: '700' }}>{s.label}: </Text>{d.systems![s.key]}
+                            <Text style={{ fontWeight: '700' }}>{tr(`roundstab.sys.${s.key}`, s.label)}: </Text>{d.systems![s.key]}
                           </Text>
                         ) : null)}
                         {d.plan ? (
                           <Text style={{ fontSize: 12, color: t.ink2 }}>
-                            <Text style={{ fontWeight: '700' }}>Assessment & Plan: </Text>{d.plan}
+                            <Text style={{ fontWeight: '700' }}>{tr('roundstab.plan', 'Assessment & Plan')}: </Text>{d.plan}
                           </Text>
                         ) : null}
                         <Button size="sm" variant="outline" icon="printer" loading={printId === round.id}
                           onPress={() => printRound(round)} style={{ marginTop: 6 }}>
-                          Print round
+                          {tr('roundstab.print', 'Print round')}
                         </Button>
                       </View>
                     )}
@@ -210,44 +214,44 @@ export function RoundsTab({ patient, userRole }: { patient: Patient; userRole: s
       }
 
       {/* Add round sheet */}
-      <Sheet open={showAdd} onClose={() => !busy && setShowAdd(false)} title="New round · جولة جديدة"
+      <Sheet open={showAdd} onClose={() => !busy && setShowAdd(false)} title={tr('roundstab.newRound', 'New round · جولة جديدة')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowAdd(false)} disabled={busy}>Cancel</Button>
-          <Button variant="primary" icon="check" onPress={save} loading={busy} disabled={busy}>Save round</Button>
+          <Button variant="outline" onPress={() => setShowAdd(false)} disabled={busy}>{tr('btn.cancel', 'Cancel')}</Button>
+          <Button variant="primary" icon="check" onPress={save} loading={busy} disabled={busy}>{tr('roundstab.saveRound', 'Save round')}</Button>
         </>}
       >
         <ScrollView style={{ maxHeight: 520 }}>
           <View style={{ gap: 12 }}>
             <TabRail value={tourType} onChange={(v) => setTourType(v as any)} items={[
-              { value: 'MORNING', label: '☀ Morning' }, { value: 'NIGHT', label: '🌙 Night' },
+              { value: 'MORNING', label: tr('roundstab.morning', '☀ Morning') }, { value: 'NIGHT', label: tr('roundstab.night', '🌙 Night') },
             ]} />
 
             {/* Auto-filled snapshot */}
             <View style={{ backgroundColor: t.surface2, borderRadius: 12, padding: 12, gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, letterSpacing: 0.6 }}>AUTO-FILLED SNAPSHOT</Text>
+              <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, letterSpacing: 0.6 }}>{tr('roundstab.snapshot', 'AUTO-FILLED SNAPSHOT')}</Text>
               <Text style={{ fontSize: 13, color: t.ink, fontWeight: '600' }}>{vLine(snapshot())}</Text>
               <Text style={{ fontSize: 12, color: t.ink2 }}>
-                <Text style={{ fontWeight: '700' }}>Infusions: </Text>
-                {activeInfusions.length ? activeInfusions.map(i => `${i.name} (${i.rate})`).join(' · ') : 'none'}
+                <Text style={{ fontWeight: '700' }}>{tr('roundstab.infusions', 'Infusions')}: </Text>
+                {activeInfusions.length ? activeInfusions.map(i => `${i.name} (${i.rate})`).join(' · ') : tr('roundstab.noneLower', 'none')}
               </Text>
-              <Text style={{ fontSize: 10, color: t.ink4 }}>Captured from the latest chart data — included automatically in the printed round.</Text>
+              <Text style={{ fontSize: 10, color: t.ink4 }}>{tr('roundstab.snapshotHint', 'Captured from the latest chart data — included automatically in the printed round.')}</Text>
             </View>
 
             {/* Main free-text round write-up */}
-            <Field label="Round details · تفاصيل الجولة" placeholder="Write the round in detail here…" multiline numberOfLines={6}
+            <Field label={tr('roundstab.details', 'Round details · تفاصيل الجولة')} placeholder={tr('roundstab.detailsPh', 'Write the round in detail here…')} multiline numberOfLines={6}
               style={{ minHeight: 130, textAlignVertical: 'top' }} value={details} onChangeText={setDetails} />
 
             <Text style={{ fontSize: 11, color: t.ink3, marginTop: 2 }}>
-              Optionally break it down by system below.
+              {tr('roundstab.bySystem', 'Optionally break it down by system below.')}
             </Text>
 
             {SYSTEMS.map(s => (
-              <Field key={s.key} label={s.label} placeholder={s.hint} multiline numberOfLines={2}
+              <Field key={s.key} label={tr(`roundstab.sys.${s.key}`, s.label)} placeholder={tr(`roundstab.hint.${s.key}`, s.hint)} multiline numberOfLines={2}
                 style={{ minHeight: 54, textAlignVertical: 'top' }}
                 value={systems[s.key]} onChangeText={(v) => setSystems(p => ({ ...p, [s.key]: v }))} />
             ))}
 
-            <Field label="Assessment & Plan" placeholder="Impression + today’s plan / tasks…" multiline numberOfLines={4}
+            <Field label={tr('roundstab.plan', 'Assessment & Plan')} placeholder={tr('roundstab.planPh', 'Impression + today’s plan / tasks…')} multiline numberOfLines={4}
               style={{ minHeight: 96, textAlignVertical: 'top' }} value={plan} onChangeText={setPlan} />
           </View>
         </ScrollView>

@@ -11,10 +11,12 @@ import { Sheet } from '../../components/Sheet';
 import { Field } from '../../components/Field';
 import * as api from '../../api/endpoints';
 import { getFileUrl } from '../../api/config';
+import { useT } from '../../i18n';
 
 export function ConsultationTab({ patient }: { patient: Patient }) {
   const t = useTokens();
   const ICU = useICU();
+  const { t: tr } = useT();
   const [showAdd, setShowAdd] = useState(false);
   const [busy, setBusy] = useState(false);
   const [doctorName, setDoctorName] = useState('');
@@ -32,13 +34,13 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
   };
 
   const save = async () => {
-    if (ICU.mode !== 'live') { ICU.pushToast({ tone: 'warn', msg: 'Switch to Live mode to save' }); return; }
-    if (!doctorName.trim() || !specialty.trim()) { ICU.pushToast({ tone: 'crit', msg: 'Enter doctor name and specialty' }); return; }
+    if (ICU.mode !== 'live') { ICU.pushToast({ tone: 'warn', msg: tr('consulttab.liveToSave', 'Switch to Live mode to save') }); return; }
+    if (!doctorName.trim() || !specialty.trim()) { ICU.pushToast({ tone: 'crit', msg: tr('consulttab.enterNameSpecialty', 'Enter doctor name and specialty') }); return; }
     setBusy(true);
     try {
       let imageUrl: string | undefined;
       if (asset?.uri) {
-        ICU.pushToast({ tone: 'info', msg: 'Uploading report…' });
+        ICU.pushToast({ tone: 'info', msg: tr('consulttab.uploading', 'Uploading report…') });
         const up = await api.uploadImage({ uri: asset.uri, name: asset.fileName || `consult-${Date.now()}.jpg`, type: asset.type || 'image/jpeg' });
         imageUrl = up.url;
       }
@@ -46,7 +48,7 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
       setShowAdd(false);
       setDoctorName(''); setSpecialty(''); setNotes(''); setAsset(null);
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Save failed' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('consulttab.saveFailed', 'Save failed') });
     } finally { setBusy(false); }
   };
 
@@ -54,14 +56,14 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>Consultations</Text>
-          <Text style={{ fontSize: 11, color: t.ink3 }}>{list.length} specialist consult{list.length === 1 ? '' : 's'}</Text>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>{tr('consulttab.title', 'Consultations')}</Text>
+          <Text style={{ fontSize: 11, color: t.ink3 }}>{list.length} {list.length === 1 ? tr('consulttab.consult', 'specialist consult') : tr('consulttab.consults', 'specialist consults')}</Text>
         </View>
-        <Button size="sm" variant="primary" icon="plus" onPress={() => setShowAdd(true)}>Add</Button>
+        <Button size="sm" variant="primary" icon="plus" onPress={() => setShowAdd(true)}>{tr('btn.add', 'Add')}</Button>
       </View>
 
       {list.length === 0
-        ? <Card><Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>No consultation reports yet.</Text></Card>
+        ? <Card><Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>{tr('consulttab.none', 'No consultation reports yet.')}</Text></Card>
         : <View style={{ gap: 8 }}>
             {list.map(c => (
               <Card key={c.id} style={{ padding: 14 }}>
@@ -70,8 +72,8 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
                     <Icon name="stetho" size={14} color={t.infoFg} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{c.specialty} Consultation</Text>
-                    <Text style={{ fontSize: 11, color: t.ink3 }}>By {c.doctorName} · {fmtDate(c.t)} {fmtTime(c.t)}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{tr('consulttab.specialtyConsult', '{s} Consultation').replace('{s}', () => c.specialty)}</Text>
+                    <Text style={{ fontSize: 11, color: t.ink3 }}>{tr('consulttab.by', 'By')} {c.doctorName} · {fmtDate(c.t)} {fmtTime(c.t)}</Text>
                   </View>
                 </View>
                 {c.notes ? (
@@ -79,8 +81,8 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
                 ) : null}
                 {c.imageUrl && (
                   <Button variant="outline" icon="fileText" fullWidth style={{ marginTop: 8 }}
-                    onPress={() => Linking.openURL(getFileUrl(c.imageUrl!)).catch(() => ICU.pushToast({ tone: 'crit', msg: 'Could not open report' }))}>
-                    View full report
+                    onPress={() => Linking.openURL(getFileUrl(c.imageUrl!)).catch(() => ICU.pushToast({ tone: 'crit', msg: tr('consulttab.openFailed', 'Could not open report') }))}>
+                    {tr('consulttab.viewReport', 'View full report')}
                   </Button>
                 )}
               </Card>
@@ -88,26 +90,26 @@ export function ConsultationTab({ patient }: { patient: Patient }) {
           </View>
       }
 
-      <Sheet open={showAdd} onClose={() => !busy && setShowAdd(false)} title="Add consultation"
+      <Sheet open={showAdd} onClose={() => !busy && setShowAdd(false)} title={tr('consulttab.addTitle', 'Add consultation')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowAdd(false)} disabled={busy}>Cancel</Button>
-          <Button variant="primary" icon="check" onPress={save} loading={busy} disabled={busy}>Save</Button>
+          <Button variant="outline" onPress={() => setShowAdd(false)} disabled={busy}>{tr('btn.cancel', 'Cancel')}</Button>
+          <Button variant="primary" icon="check" onPress={save} loading={busy} disabled={busy}>{tr('btn.save', 'Save')}</Button>
         </>}
       >
         <View style={{ gap: 12 }}>
-          <Field label="Doctor name" placeholder="Dr. Name" value={doctorName} onChangeText={setDoctorName} />
-          <Field label="Specialty" placeholder="e.g. Cardiology" value={specialty} onChangeText={setSpecialty} />
-          <Field label="Notes / recommendation" placeholder="Consultant's notes" multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={notes} onChangeText={setNotes} />
+          <Field label={tr('consulttab.doctorName', 'Doctor name')} placeholder={tr('consulttab.doctorNamePh', 'Dr. Name')} value={doctorName} onChangeText={setDoctorName} />
+          <Field label={tr('consulttab.specialty', 'Specialty')} placeholder={tr('consulttab.specialtyPh', 'e.g. Cardiology')} value={specialty} onChangeText={setSpecialty} />
+          <Field label={tr('consulttab.notes', 'Notes / recommendation')} placeholder={tr('consulttab.notesPh', "Consultant's notes")} multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={notes} onChangeText={setNotes} />
           <View>
-            <Text style={styles.pickLabel}>Report image / PDF (optional)</Text>
+            <Text style={styles.pickLabel}>{tr('consulttab.reportImage', 'Report image / PDF (optional)')}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button variant="outline" icon="camera" onPress={() => pick('camera')} disabled={busy} style={{ flex: 1 }}>Camera</Button>
-              <Button variant="outline" icon="fileText" onPress={() => pick('gallery')} disabled={busy} style={{ flex: 1 }}>Gallery</Button>
+              <Button variant="outline" icon="camera" onPress={() => pick('camera')} disabled={busy} style={{ flex: 1 }}>{tr('consulttab.camera', 'Camera')}</Button>
+              <Button variant="outline" icon="fileText" onPress={() => pick('gallery')} disabled={busy} style={{ flex: 1 }}>{tr('consulttab.gallery', 'Gallery')}</Button>
             </View>
             {asset && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
                 <Icon name="check_circle" size={14} color={t.okFg} />
-                <Text style={{ fontSize: 12, color: t.ink2 }} numberOfLines={1}>{asset.fileName || 'Image selected'}</Text>
+                <Text style={{ fontSize: 12, color: t.ink2 }} numberOfLines={1}>{asset.fileName || tr('consulttab.imageSelected', 'Image selected')}</Text>
               </View>
             )}
           </View>

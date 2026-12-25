@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Pressable, RefreshControl } from 'react-native';
 import { useTokens } from '../theme/ThemeContext';
-import { useICU, fmtAgo, getDueInterventions } from '../data/mockICU';
+import { useICU, getDueInterventions } from '../data/mockICU';
 import { PatientHeader } from './PatientHeader';
 import { Tabs, TabItem } from '../components/Tabs';
 import { Icon } from '../components/Icon';
@@ -9,14 +9,15 @@ import { Button } from '../components/Button';
 import { useT } from '../i18n';
 
 // Receiving handover checklist (nurse completes it while taking over the patient).
-const RECEIVING_ITEMS = [
-  'Verify Patient Identity & MRN',
-  'Check All IV Access & Patency',
-  'Confirm Current Infusions & Rates',
-  'Review Recent Vital Signs',
-  'Check Drains, Catheters & Output',
-  'Verify Ventilator Settings (if applicable)',
-  'Confirm Pending Medications/Orders',
+// [translation key, English text]
+const RECEIVING_ITEMS: Array<[string, string]> = [
+  ['pd.recvIdentity', 'Verify Patient Identity & MRN'],
+  ['pd.recvIvAccess', 'Check All IV Access & Patency'],
+  ['pd.recvInfusions', 'Confirm Current Infusions & Rates'],
+  ['pd.recvVitals', 'Review Recent Vital Signs'],
+  ['pd.recvDrains', 'Check Drains, Catheters & Output'],
+  ['pd.recvVent', 'Verify Ventilator Settings (if applicable)'],
+  ['pd.recvPending', 'Confirm Pending Medications/Orders'],
 ];
 // Patients whose receiving checklist the current session has completed (module-level
 // so it survives navigating away and back; resets on app restart — fine for v1).
@@ -36,14 +37,18 @@ import { ConsultationTab } from './tabs/ConsultationTab';
 import { HandoverTab } from './tabs/HandoverTab';
 import { EventsTab } from './tabs/EventsTab';
 import { RoundsTab } from './tabs/RoundsTab';
+import { LinesTab } from './tabs/LinesTab';
+import { ScoresTab } from './tabs/ScoresTab';
 
 export function PatientDetailScreen() {
   const t = useTokens();
   const ICU = useICU();
   const [refreshing, setRefreshing] = useState(false);
+  // Bumped on pull-to-refresh for the tabs that fetch their own data.
+  const [reloadSignal, setReloadSignal] = useState(0);
   const patient = ICU.patients.find(p => p.id === ICU.patientId);
   const user = ICU.user!;
-  const { t: tr } = useT();
+  const { t: tr, ago } = useT();
   const tab = ICU.patientTab;
   const setTab = (v: string) => ICU.setPatientTab(v);
 
@@ -54,10 +59,12 @@ export function PatientDetailScreen() {
     if (ICU.mode !== 'live') { setRefreshing(false); return; }
     const id = patient.id;
     setRefreshing(true);
+    setReloadSignal(n => n + 1);
     try {
       switch (tab) {
         case 'vitals': await Promise.all([ICU.loadVitals(id), ICU.loadMar(id)]); break;
         case 'mar': await ICU.loadMar(id); break;
+        case 'lines': case 'scores': case 'rounds': await ICU.loadPatient(id); break;
         case 'io': await ICU.loadIO(id); break;
         case 'labs': await ICU.loadInvestigations(id); break;
         case 'orders': await ICU.loadOrders(id); break;
@@ -91,9 +98,9 @@ export function PatientDetailScreen() {
           <View style={{ width: 72, height: 72, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accentSoft }}>
             <Icon name="shield" size={30} color={t.accentInk} />
           </View>
-          <Text style={{ fontSize: 18, fontWeight: '700', color: t.ink, textAlign: 'center' }}>Check in to this patient</Text>
+          <Text style={{ fontSize: 18, fontWeight: '700', color: t.ink, textAlign: 'center' }}>{tr('pd.checkInTitle', 'Check in to this patient')}</Text>
           <Text style={{ fontSize: 13, color: t.ink3, textAlign: 'center', lineHeight: 19 }}>
-            Check in to {patient.name} to receive and chart. {currentNurse ? `${currentNurse.name.split(' ')[0]} (previous shift) will be checked out.` : 'This patient is currently unassigned.'}
+            {tr('pd.checkInTo', 'Check in to')} {patient.name} {tr('pd.toReceiveAndChart', 'to receive and chart.')} {currentNurse ? `${currentNurse.name.split(' ')[0]} ${tr('pd.prevNurseOut', '(previous shift) will be checked out.')}` : tr('pd.unassigned', 'This patient is currently unassigned.')}
           </Text>
           <Button
             variant="primary"
@@ -103,13 +110,13 @@ export function PatientDetailScreen() {
               if (ICU.mode === 'live') await ICU.assignPatientLive(patient.id);
               else {
                 const copy = ICU.patients.map(p => p.id === patient.id ? { ...p, assignedNurseId: user.id } : (p.assignedNurseId === user.id ? { ...p, assignedNurseId: null } : p));
-                (ICU as any).patients = copy; ICU.pushToast({ tone: 'ok', msg: 'Checked in' }); ICU.bump();
+                (ICU as any).patients = copy; ICU.pushToast({ tone: 'ok', msg: tr('dash.checkedIn', 'Checked in') }); ICU.bump();
               }
             }}
           >
-            {currentNurse ? 'Check in · check out previous nurse' : 'Check in to patient'}
+            {currentNurse ? tr('pd.checkInReplace', 'Check in · check out previous nurse') : tr('pd.checkInToPatient', 'Check in to patient')}
           </Button>
-          <Button variant="outline" fullWidth onPress={() => ICU.setView('dashboard')}>Back to dashboard</Button>
+          <Button variant="outline" fullWidth onPress={() => ICU.setView('dashboard')}>{tr('pd.backToDashboard', 'Back to dashboard')}</Button>
         </View>
       </View>
     );
@@ -120,7 +127,7 @@ export function PatientDetailScreen() {
     return (
       <ReceivingChecklist
         patientName={patient.name}
-        onComplete={() => { receivedChecklist.add(patient.id); ICU.pushToast({ tone: 'ok', msg: 'Handover complete — you have the patient' }); ICU.bump(); }}
+        onComplete={() => { receivedChecklist.add(patient.id); ICU.pushToast({ tone: 'ok', msg: tr('pd.handoverDone', 'Handover complete — you have the patient') }); ICU.bump(); }}
         onBack={() => ICU.setView('dashboard')}
       />
     );
@@ -129,6 +136,7 @@ export function PatientDetailScreen() {
   const allTabs: TabItem[] = [
     { value: 'overview', label: tr('tab.overview') },
     ...(user.role !== 'NURSE' ? [{ value: 'rounds', label: tr('tab.rounds') }] : []),
+    ...(user.role !== 'NURSE' ? [{ value: 'scores', label: tr('tab.scores') }] : []),
     { value: 'vitals', label: tr('tab.vitals') },
     { value: 'events', label: tr('tab.events') },
     { value: 'mar', label: tr('tab.mar') },
@@ -136,6 +144,7 @@ export function PatientDetailScreen() {
     { value: 'labs', label: tr('tab.labs') },
     { value: 'orders', label: tr('tab.orders') },
     { value: 'nursing', label: tr('tab.nursing') },
+    { value: 'lines', label: tr('tab.lines') },
     { value: 'ventilator', label: tr('tab.ventilator') },
     ...(user.role !== 'NURSE' ? [{ value: 'interventions', label: tr('tab.interventions'), dot: due.length > 0 }] : []),
     { value: 'consultation', label: tr('tab.consultation') },
@@ -156,16 +165,16 @@ export function PatientDetailScreen() {
           <Icon name="bell_ring" size={18} color={t.warnFg} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={{ fontSize: 13, fontWeight: '600', color: t.warnFg }} numberOfLines={1}>{due[0].title}</Text>
-            <Text style={{ fontSize: 11, color: t.warnFg }}>Due {fmtAgo(due[0].reminderAt)} ago</Text>
+            <Text style={{ fontSize: 11, color: t.warnFg }}>{tr('pd.due', 'Due')} {ago(due[0].reminderAt)}</Text>
           </View>
           <Button
             size="xs"
             variant="outline"
             icon="check"
             style={{ backgroundColor: '#ffffff' }}
-            onPress={() => { due[0].status = 'COMPLETED'; ICU.pushToast({ tone: 'ok', msg: 'Check completed' }); ICU.bump(); }}
+            onPress={() => { due[0].status = 'COMPLETED'; ICU.pushToast({ tone: 'ok', msg: tr('pd.checkCompleted', 'Check completed') }); ICU.bump(); }}
           >
-            Complete
+            {tr('pd.complete', 'Complete')}
           </Button>
           <Pressable hitSlop={6}><Icon name="x" size={16} color={t.warnFg} /></Pressable>
         </View>
@@ -175,18 +184,20 @@ export function PatientDetailScreen() {
         contentContainerStyle={styles.body}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={t.accent} colors={[t.accent]} />}
       >
-        <TabBody tab={tab} patient={patient} userRole={user.role} />
+        <TabBody tab={tab} patient={patient} userRole={user.role} reloadSignal={reloadSignal} />
       </ScrollView>
     </View>
   );
 }
 
-function TabBody({ tab, patient, userRole }: { tab: string; patient: any; userRole: string }) {
+function TabBody({ tab, patient, userRole, reloadSignal }: { tab: string; patient: any; userRole: string; reloadSignal: number }) {
   switch (tab) {
     case 'overview': return <OverviewTab patient={patient} />;
     case 'rounds': return <RoundsTab patient={patient} userRole={userRole} />;
+    case 'scores': return userRole === 'NURSE' ? null : <ScoresTab patient={patient} reloadSignal={reloadSignal} />;
+    case 'lines': return <LinesTab patient={patient} userRole={userRole} reloadSignal={reloadSignal} />;
     case 'vitals': return <VitalsTab patient={patient} />;
-    case 'mar': return <MARTab patient={patient} userRole={userRole} />;
+    case 'mar': return <MARTab patient={patient} userRole={userRole} reloadSignal={reloadSignal} />;
     case 'io': return <IOTab patient={patient} />;
     case 'labs': return <LabsTab patient={patient} userRole={userRole} />;
     case 'orders': return <OrdersTab patient={patient} userRole={userRole} />;
@@ -203,6 +214,7 @@ function TabBody({ tab, patient, userRole }: { tab: string; patient: any; userRo
 
 function ReceivingChecklist({ patientName, onComplete, onBack }: { patientName: string; onComplete: () => void; onBack: () => void }) {
   const t = useTokens();
+  const { t: tr, ago } = useT();
   const [checks, setChecks] = useState<Set<number>>(new Set());
   const toggle = (i: number) => setChecks(prev => {
     const n = new Set(prev);
@@ -214,13 +226,13 @@ function ReceivingChecklist({ patientName, onComplete, onBack }: { patientName: 
     <View style={[styles.frame, { backgroundColor: t.bg }]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: t.line, backgroundColor: t.surface }}>
         <Pressable onPress={onBack} hitSlop={8}><Icon name="chevL" size={22} color={t.ink2} /></Pressable>
-        <Text style={{ fontSize: 16, fontWeight: '700', color: t.ink }}>Patient Receiving Checklist</Text>
+        <Text style={{ fontSize: 16, fontWeight: '700', color: t.ink }}>{tr('pd.recvTitle', 'Patient Receiving Checklist')}</Text>
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 10 }}>
         <Text style={{ fontSize: 13, color: t.ink3, marginBottom: 4 }}>
-          Complete this checklist while receiving <Text style={{ fontWeight: '700', color: t.ink }}>{patientName}</Text> from the previous nurse.
+          {tr('pd.recvIntroBefore', 'Complete this checklist while receiving')} <Text style={{ fontWeight: '700', color: t.ink }}>{patientName}</Text> {tr('pd.recvIntroAfter', 'from the previous nurse.')}
         </Text>
-        {RECEIVING_ITEMS.map((item, i) => {
+        {RECEIVING_ITEMS.map(([key, item], i) => {
           const on = checks.has(i);
           return (
             <Pressable key={i} onPress={() => toggle(i)}
@@ -228,14 +240,14 @@ function ReceivingChecklist({ patientName, onComplete, onBack }: { patientName: 
               <View style={{ width: 22, height: 22, borderRadius: 6, borderWidth: 2, borderColor: on ? t.accent : t.line2, backgroundColor: on ? t.accent : t.surface, alignItems: 'center', justifyContent: 'center' }}>
                 {on && <Icon name="check" size={14} color={t.accentFg} />}
               </View>
-              <Text style={{ flex: 1, fontSize: 13, color: t.ink2 }}>{item}</Text>
+              <Text style={{ flex: 1, fontSize: 13, color: t.ink2 }}>{tr(key, item)}</Text>
             </Pressable>
           );
         })}
       </ScrollView>
       <View style={{ padding: 14, borderTopWidth: 1, borderTopColor: t.line, backgroundColor: t.surface }}>
         <Button variant="success" icon="check" fullWidth disabled={!allDone} onPress={onComplete}>
-          {allDone ? 'Complete handover' : `Complete handover (${checks.size}/${RECEIVING_ITEMS.length})`}
+          {allDone ? tr('pd.completeHandover', 'Complete handover') : `${tr('pd.completeHandover', 'Complete handover')} (${checks.size}/${RECEIVING_ITEMS.length})`}
         </Button>
       </View>
     </View>

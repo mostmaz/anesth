@@ -2707,6 +2707,34 @@ PODS:
     - RNFBApp
     - SocketRocket
     - Yoga
+  - RNKeychain (11.0.0):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
   - RNScreens (4.25.0):
     - boost
     - DoubleConversion
@@ -2942,6 +2970,7 @@ DEPENDENCIES:
   - ReactCommon/turbomodule/core (from `../node_modules/react-native/ReactCommon`)
   - "RNFBApp (from `../node_modules/@react-native-firebase/app`)"
   - "RNFBMessaging (from `../node_modules/@react-native-firebase/messaging`)"
+  - RNKeychain (from `../node_modules/react-native-keychain`)
   - RNScreens (from `../node_modules/react-native-screens`)
   - RNSVG (from `../node_modules/react-native-svg`)
   - RNVectorIcons (from `../node_modules/react-native-vector-icons`)
@@ -3126,6 +3155,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/@react-native-firebase/app"
   RNFBMessaging:
     :path: "../node_modules/@react-native-firebase/messaging"
+  RNKeychain:
+    :path: "../node_modules/react-native-keychain"
   RNScreens:
     :path: "../node_modules/react-native-screens"
   RNSVG:
@@ -3227,6 +3258,7 @@ SPEC CHECKSUMS:
   ReactCommon: 4e44c3353d307b2d41dec7ef7a9faa76b1d82d51
   RNFBApp: e58e702c9e1d148255a98f4f8811ce696c9efd80
   RNFBMessaging: e3364e3b610b4b90b867c0cfaf0bf4c5ee2943be
+  RNKeychain: faa86357dabbf6d6ad6a0286472fd89f6c30a46a
   RNScreens: 82303e628dc897156e686705597f2bbcbfa027c3
   RNSVG: 9037a5826c3e0ad3f7e2aee7607b64d6710f048e
   RNVectorIcons: 791f13226ec4a3fd13062eda9e892159f0981fae

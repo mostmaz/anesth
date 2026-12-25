@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, ScrollView, StyleSheet, Pressable, ActivityIndicator, RefreshControl } from 'react-native';
 import { useTokens } from '../theme/ThemeContext';
-import { useICU, fmtTime, fmtAgo, getDueInterventions, Patient } from '../data/mockICU';
+import { useICU, fmtTime, getDueInterventions, Patient } from '../data/mockICU';
 import { Avatar } from '../components/Avatar';
 import { Pill } from '../components/Pill';
 import { Card } from '../components/Card';
@@ -16,11 +16,14 @@ import { StatusBadge } from '../components/StatusBadge';
 import * as api from '../api/endpoints';
 import { realMedToDesign } from '../api/mappers';
 import { useT } from '../i18n';
+import { Checkbox } from '../components/Checkbox';
+import { cleanAllergyList } from '../shared/allergy';
+import { limitProblem, PATIENT_LIMITS } from '../shared/ranges';
 
 export function DashboardScreen() {
   const t = useTokens();
   const ICU = useICU();
-  const { t: tr, lang } = useT();
+  const { t: tr, lang, ago } = useT();
   const user = ICU.user!;
   const shift = ICU.shift;
   const mode = ICU.mode;
@@ -29,7 +32,7 @@ export function DashboardScreen() {
   const [confirmCheck, setConfirmCheck] = useState<any>(null);
 
   // ── Admit new patient ──
-  const emptyAdmit = { name: '', mrn: '', age: '', ageUnit: 'Years', gender: 'Male', diagnosis: '' };
+  const emptyAdmit = { name: '', mrn: '', age: '', ageUnit: 'Years', gender: 'Male', diagnosis: '', weight: '', height: '', allergies: '', nka: false };
   const [showAdmit, setShowAdmit] = useState(false);
   const [admitBusy, setAdmitBusy] = useState(false);
   const [np, setNp] = useState(emptyAdmit);
@@ -51,6 +54,9 @@ export function DashboardScreen() {
       ICU.pushToast({ tone: 'crit', msg: 'Name, MRN and a valid age are required' });
       return;
     }
+    const basicsProblem = limitProblem(np.weight, PATIENT_LIMITS.weightKg) || limitProblem(np.height, PATIENT_LIMITS.heightCm);
+    if (basicsProblem) { ICU.pushToast({ tone: 'crit', msg: basicsProblem }); return; }
+    const allergies = cleanAllergyList(np.allergies);
     // Derive DOB from the entered age (matches the webapp admit form).
     const dob = new Date();
     if (np.ageUnit === 'Years') dob.setFullYear(dob.getFullYear() - ageN);
@@ -65,7 +71,11 @@ export function DashboardScreen() {
         await api.createPatient({
           name, mrn, dob: dob.toISOString(), gender: np.gender,
           diagnosis: np.diagnosis.trim() || undefined,
-          comorbidities: finalComorbs, authorId: user.id,
+          comorbidities: finalComorbs,
+          weightKg: np.weight.trim() === '' ? null : Number(np.weight),
+          heightCm: np.height.trim() === '' ? null : Number(np.height),
+          allergies,
+          noKnownAllergies: allergies.length ? false : np.nka,
         });
         await ICU.loadPatients();
         ICU.pushToast({ tone: 'ok', msg: `${name} admitted` });
@@ -86,6 +96,19 @@ export function DashboardScreen() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode]);
+
+  // Overdue doses are refreshed with the patient list and every two minutes.
+  useEffect(() => {
+    if (mode !== 'live') return;
+    const handle = setInterval(() => { ICU.loadOverdue(); }, 120_000);
+    return () => clearInterval(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+  const overdueByPatient = useMemo(() => {
+    const map: Record<string, number> = {};
+    ICU.overdueDoses.forEach(d => { map[d.patientId] = (map[d.patientId] || 0) + 1; });
+    return map;
+  }, [ICU.overdueDoses]);
 
   const due = useMemo(() => {
     const out: any[] = [];
@@ -143,7 +166,7 @@ export function DashboardScreen() {
             if (m.active && m.days >= m.duration) drugWarnings.push({
               id: `drug-${m.id}`, kind: 'drug',
               patientId: p.id, patientName: p.name,
-              title: m.name, subtitle: `Due — course day ${m.days} of ${m.duration}`, tab: 'mar',
+              title: m.name, subtitle: `${tr('dash.courseDue', 'Due — course day')} ${m.days}/${m.duration}`, tab: 'mar',
             });
           });
         });
@@ -153,8 +176,8 @@ export function DashboardScreen() {
           (feed || []).filter(i => isAbn(i.result)).forEach(i => labWarnings.push({
             id: `lab-${i.id}`, kind: 'lab',
             patientId: i.patient?.id || i.patientId,
-            patientName: i.patient?.name || 'Patient',
-            title: i.title, subtitle: 'Abnormal result', tab: 'labs',
+            patientName: i.patient?.name || tr('common.patient', 'Patient'),
+            title: i.title, subtitle: tr('dash.abnormalResult', 'Abnormal result'), tab: 'labs',
           }));
         } catch { /* ignore */ }
       } else {
@@ -163,9 +186,9 @@ export function DashboardScreen() {
           p.events.forEach(e =>
             eventWarnings.push({ id: `event-${e.id}`, kind: 'event', patientId: p.id, patientName: p.name, title: e.category, subtitle: e.description || e.severity, tab: 'events' }));
           p.medications.filter(m => m.active && m.days >= m.duration).forEach(m =>
-            drugWarnings.push({ id: `drug-${m.id}`, kind: 'drug', patientId: p.id, patientName: p.name, title: m.name, subtitle: `Due — course day ${m.days} of ${m.duration}`, tab: 'mar' }));
+            drugWarnings.push({ id: `drug-${m.id}`, kind: 'drug', patientId: p.id, patientName: p.name, title: m.name, subtitle: `${tr('dash.courseDue', 'Due — course day')} ${m.days}/${m.duration}`, tab: 'mar' }));
           p.investigations.filter(i => i.abnormal).forEach(i =>
-            labWarnings.push({ id: `lab-${i.id}`, kind: 'lab', patientId: p.id, patientName: p.name, title: i.title, subtitle: 'Abnormal result', tab: 'labs' }));
+            labWarnings.push({ id: `lab-${i.id}`, kind: 'lab', patientId: p.id, patientName: p.name, title: i.title, subtitle: tr('dash.abnormalResult', 'Abnormal result'), tab: 'labs' }));
         });
       }
       // Events first (most urgent), then drugs due, then abnormal labs.
@@ -259,8 +282,8 @@ export function DashboardScreen() {
         </View>
         <View style={{ flexDirection: 'row', gap: 4, alignItems: 'center' }}>
           <Pressable hitSlop={6} onPress={() => ICU.setLang(lang === 'ar' ? 'en' : 'ar')}
-            style={[styles.iconBtn, { paddingHorizontal: 8, borderWidth: 1, borderColor: t.line2, borderRadius: 8 }]}>
-            <Text style={{ fontSize: 12, fontWeight: '800', color: t.ink2 }}>{lang === 'ar' ? 'EN' : 'ع'}</Text>
+            style={[styles.iconBtn, { width: undefined, minWidth: 36, paddingHorizontal: 6, borderWidth: 1, borderColor: t.line2, borderRadius: 8 }]}>
+            <Text style={{ fontSize: 12, fontWeight: '800', color: t.ink2 }} numberOfLines={1}>{lang === 'ar' ? 'EN' : 'ع'}</Text>
           </Pressable>
           <Pressable hitSlop={6} style={[styles.iconBtn, { position: 'relative' }]}>
             <Icon name="bell" size={18} color={t.ink2} />
@@ -290,19 +313,19 @@ export function DashboardScreen() {
           <Pill tone={mode === 'live' ? 'ok' : 'warn'}>
             <View style={[styles.pillDot, { backgroundColor: mode === 'live' ? t.okLine : t.warnLine }]} />
             <Text style={{ color: mode === 'live' ? t.okFg : t.warnFg, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>
-              {mode === 'live' ? 'LIVE' : 'DEMO'}
+              {mode === 'live' ? tr('dash.live', 'LIVE') : tr('dash.demo', 'DEMO')}
             </Text>
           </Pill>
           <Pill tone="ok">
             <View style={[styles.pillDot, { backgroundColor: t.okLine }]} />
             <Text style={{ color: t.okFg, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>
-              SHIFT {(shift?.type || 'DAY')} · {fmtTime(shift?.startTime || new Date())}
+              {(shift?.type || 'DAY') === 'NIGHT' ? tr('dash.shiftNight', 'SHIFT NIGHT') : tr('dash.shiftDay', 'SHIFT DAY')} · {fmtTime(shift?.startTime || new Date())}
             </Text>
           </Pill>
           {(user.role === 'SENIOR' || user.role === 'RESIDENT') && (
             <Pill tone="accent">
               <Icon name="shield" size={11} color={t.accentInk} />
-              <Text style={{ color: t.accentInk, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>CHECKED IN · UNIT</Text>
+              <Text style={{ color: t.accentInk, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>{tr('dash.checkedInUnit', 'CHECKED IN · UNIT')}</Text>
             </Pill>
           )}
           {(user.role === 'SENIOR' || user.role === 'RESIDENT') && (
@@ -330,7 +353,7 @@ export function DashboardScreen() {
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{d.title}</Text>
                     <Text style={{ fontSize: 11, color: t.ink3 }} numberOfLines={1}>
-                      {d.patient.name} · due {fmtAgo(d.reminderAt)} ago
+                      {d.patient.name} · {tr('dash.due', 'due')} {ago(d.reminderAt)}
                     </Text>
                   </View>
                   <Button size="xs" variant="success" icon="check" onPress={() => setConfirmCheck(d)}>
@@ -350,9 +373,9 @@ export function DashboardScreen() {
                 <Icon name="alert" size={16} color="#ffffff" />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={{ fontSize: 14, fontWeight: '700', color: t.critFg }}>{visibleWarnings.length} warning{visibleWarnings.length === 1 ? '' : 's'}</Text>
+                <Text style={{ fontSize: 14, fontWeight: '700', color: t.critFg }}>{visibleWarnings.length} {visibleWarnings.length === 1 ? tr('dash.warning', 'warning') : tr('dash.warnings', 'warnings')}</Text>
                 <Text style={{ fontSize: 11, color: t.critFg, opacity: 0.85, marginTop: 2 }}>
-                  Abnormal results & drugs due need review.
+                  {tr('dash.warningsHint', 'Abnormal results & drugs due need review.')}
                 </Text>
               </View>
             </View>
@@ -424,29 +447,28 @@ export function DashboardScreen() {
 
         {/* Patient List */}
         <View>
-          <SectionTitle right={
-            <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-              <View style={{ minWidth: 160 }}>
-                <TabRail
-                  value={patientTab}
-                  onChange={(v) => setPatientTab(v as any)}
-                  items={[
-                    { value: 'active', label: `${tr('dash.active')} · ${activePatients.length}` },
-                    { value: 'archived', label: `${tr('dash.archived')} · ${archivedPatients.length}` },
-                  ]}
-                />
-              </View>
-              {user.role !== 'NURSE' && (
-                <Button size="xs" variant="primary" icon="plus" onPress={openAdmit}>{tr('dash.admit')}</Button>
-              )}
-            </View>
-          }>{tr('dash.patients')}</SectionTitle>
+          <SectionTitle right={user.role !== 'NURSE' ? (
+            <Button size="xs" variant="primary" icon="plus" onPress={openAdmit}>{tr('dash.admit')}</Button>
+          ) : undefined}>{tr('dash.patients')}</SectionTitle>
+          {/* On its own row: next to the title and Admit it wrapped mid-word on phones. */}
+          <View style={{ marginBottom: 10 }}>
+            <TabRail
+              value={patientTab}
+              onChange={(v) => setPatientTab(v as any)}
+              items={[
+                { value: 'active', label: `${tr('dash.active')} · ${activePatients.length}` },
+                { value: 'archived', label: `${tr('dash.archived')} · ${archivedPatients.length}` },
+              ]}
+            />
+          </View>
           <View style={{ gap: 10 }}>
             {loadingPatients && shown.length === 0
               ? <Card><View style={{ alignItems: 'center', paddingVertical: 20 }}><ActivityIndicator color={t.accent} /><Text style={{ color: t.ink3, fontSize: 12, marginTop: 8 }}>Loading patients…</Text></View></Card>
               : shown.length === 0
                 ? <Card><Text style={{ textAlign: 'center', color: t.ink3, fontSize: 13, paddingVertical: 16 }}>No {patientTab} patients.</Text></Card>
-                : shown.map(p => <PatientRow key={p.id} patient={p} userId={user.id} userRole={user.role} onPress={() => ICU.openPatient(p.id)} />)
+                : shown.map(p => <PatientRow key={p.id} patient={p} userId={user.id} userRole={user.role}
+                    overdue={overdueByPatient[p.id] || 0}
+                    onPress={() => ICU.openPatient(p.id)} onOverduePress={() => ICU.openPatient(p.id, 'mar')} />)
             }
           </View>
         </View>
@@ -475,7 +497,7 @@ export function DashboardScreen() {
                     </View>
                     <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{o.title}</Text>
                     <Text style={{ fontSize: 11, color: t.ink3 }}>
-                      {o.patient.name} · {o.patient.mrn} · {fmtAgo(o.t)} ago
+                      {o.patient.name} · {o.patient.mrn} · {ago(o.t)}
                     </Text>
                   </View>
                   {o.status === 'APPROVED' && (
@@ -577,6 +599,24 @@ export function DashboardScreen() {
           </View>
           <Field label="Primary diagnosis" value={np.diagnosis} placeholder="e.g. Septic shock, Pneumonia"
             onChangeText={(v) => setNp(p => ({ ...p, diagnosis: v }))} />
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <View style={{ flex: 1 }}>
+              <Field label={tr('basics.weight')} value={np.weight} keyboardType="decimal-pad" placeholder="70"
+                onChangeText={(v) => setNp(p => ({ ...p, weight: v.replace(/[^0-9.]/g, '') }))} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Field label={tr('basics.height')} value={np.height} keyboardType="decimal-pad" placeholder="170"
+                onChangeText={(v) => setNp(p => ({ ...p, height: v.replace(/[^0-9.]/g, '') }))} />
+            </View>
+          </View>
+          <Field label={tr('basics.allergies')} value={np.allergies} placeholder={tr('basics.allergiesPlaceholder')}
+            autoCapitalize="none" autoCorrect={false}
+            onChangeText={(v) => setNp(p => ({ ...p, allergies: v, nka: v.trim() ? false : p.nka }))} />
+          <View style={{ opacity: np.allergies.trim() ? 0.5 : 1 }}>
+            <Checkbox checked={np.nka && !np.allergies.trim()} onChange={(v) => { if (!np.allergies.trim()) setNp(p => ({ ...p, nka: v })); }}>
+              {tr('basics.nka')}
+            </Checkbox>
+          </View>
           <View>
             <Text style={[admitLabel, { color: t.ink3 }]}>Comorbidities</Text>
             {comorbs.length > 0 && (
@@ -608,6 +648,7 @@ const admitLabel = { fontSize: 11, fontWeight: '700' as const, textTransform: 'u
 
 function MiniPatientCard({ patient, onPress }: { patient: Patient; onPress: () => void }) {
   const t = useTokens();
+  const { t: tr } = useT();
   const r = useICU(s => s.liveReadings[patient.id]);
   return (
     <Pressable onPress={onPress} style={({ pressed }) => [
@@ -620,7 +661,7 @@ function MiniPatientCard({ patient, onPress }: { patient: Patient; onPress: () =
           <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{patient.name}</Text>
           <Text style={{ fontSize: 10, color: t.ink3 }}>{patient.bed} · {patient.mrn}</Text>
         </View>
-        <Pill tone={patient.critical ? 'crit' : 'ok'}>{patient.critical ? 'Critical' : 'Stable'}</Pill>
+        <Pill tone={patient.critical ? 'crit' : 'ok'}>{patient.critical ? tr('dash.critical', 'Critical') : tr('dash.stable', 'Stable')}</Pill>
       </View>
       <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
         <View style={{ flex: 1 }}>
@@ -640,8 +681,11 @@ function MiniPatientCard({ patient, onPress }: { patient: Patient; onPress: () =
   );
 }
 
-function PatientRow({ patient, userId, userRole, onPress }: { patient: Patient; userId: string; userRole: string; onPress: () => void }) {
+function PatientRow({ patient, userId, userRole, onPress, overdue = 0, onOverduePress }: {
+  patient: Patient; userId: string; userRole: string; onPress: () => void; overdue?: number; onOverduePress?: () => void;
+}) {
   const t = useTokens();
+  const { t: tr } = useT();
   const r = useICU(s => s.liveReadings[patient.id]);
   const ICU = useICU();
   const isMine = patient.assignedNurseId === userId;
@@ -665,28 +709,41 @@ function PatientRow({ patient, userId, userRole, onPress }: { patient: Patient; 
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
             <Text style={{ fontSize: 15, fontWeight: '600', color: t.ink }} numberOfLines={1}>{patient.name}</Text>
-            <Pill tone={patient.critical ? 'crit' : 'ok'}>{patient.critical ? 'Critical' : 'Stable'}</Pill>
-            {patient.ventilated && <Pill tone="info"><Icon name="wind" size={10} color={t.infoFg} /><Text style={{ fontSize: 11, color: t.infoFg, fontWeight: '700' }}>Vented</Text></Pill>}
+            <Pill tone={patient.critical ? 'crit' : 'ok'}>{patient.critical ? tr('dash.critical', 'Critical') : tr('dash.stable', 'Stable')}</Pill>
+            {patient.ventilated && <Pill tone="info"><Icon name="wind" size={10} color={t.infoFg} /><Text style={{ fontSize: 11, color: t.infoFg, fontWeight: '700' }}>{tr('dash.vented', 'Vented')}</Text></Pill>}
+            {overdue > 0 && !patient.dischargedAt && (
+              <Pressable onPress={onOverduePress} hitSlop={6}>
+                <Pill tone="crit">
+                  <Icon name="clock" size={10} color={t.critFg} />
+                  <Text style={{ fontSize: 11, color: t.critFg, fontWeight: '700' }}> {overdue} {overdue === 1 ? tr('mar.doseOverdue') : tr('mar.dosesOverdue')}</Text>
+                </Pill>
+              </Pressable>
+            )}
           </View>
           <Text style={{ fontSize: 11, color: t.ink3, marginBottom: 6 }}>{patient.bed} · {patient.mrn} · {patient.age}{patient.gender} · {patient.code}</Text>
+          {(patient.allergies || []).length > 0 && (
+            <Text style={{ fontSize: 11, color: t.critFg, fontWeight: '600', marginBottom: 4 }} numberOfLines={1}>
+              {tr('basics.allergy')}: {patient.allergies.join(', ')}
+            </Text>
+          )}
           <Text style={{ fontSize: 12, color: t.ink2 }} numberOfLines={1}>{patient.diagnosis}</Text>
 
           <View style={styles.miniVitalsRow}>
             <View>
               <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>HR</Text>
-              <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigHr }}>{r.hr}</Text>
+              <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigHr }}>{r.hr || '—'}</Text>
             </View>
             <View>
               <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>SPO₂</Text>
-              <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigSpo }}>{r.spo}<Text style={{ fontSize: 12, color: t.ink3 }}>%</Text></Text>
+              <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigSpo }}>{r.spo || '—'}{r.spo ? <Text style={{ fontSize: 12, color: t.ink3 }}>%</Text> : null}</Text>
             </View>
             <View>
               <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>BP</Text>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: t.sigBp }}>{r.sys}/{r.dia}</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: t.sigBp }}>{r.sys && r.dia ? `${r.sys}/${r.dia}` : '—'}</Text>
             </View>
             <View>
-              <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>TEMP</Text>
-              <Text style={{ fontSize: 16, fontWeight: '700', color: t.sigTemp }}>{r.temp}</Text>
+              <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>{tr('dash.temp', 'TEMP')}</Text>
+              <Text style={{ fontSize: 16, fontWeight: '700', color: t.sigTemp }}>{r.temp || '—'}</Text>
             </View>
             <View style={{ flex: 1, marginLeft: 4 }}>
               <Sparkline values={hrSeries} color={t.sigHr} height={32} />
@@ -701,18 +758,18 @@ function PatientRow({ patient, userId, userRole, onPress }: { patient: Patient; 
                   <Text style={{ fontSize: 12, color: t.ink3 }}>{assignedNurse.name.split(' ')[0]}</Text>
                 </>
               ) : (
-                <Text style={{ fontSize: 11, color: t.ink3 }}>No nurse assigned</Text>
+                <Text style={{ fontSize: 11, color: t.ink3 }}>{tr('dash.noNurse', 'No nurse assigned')}</Text>
               )}
             </View>
             {userRole === 'NURSE' ? (
               status === 'YOUR_PATIENT'
-                ? <Pill tone="ok">Checked in</Pill>
+                ? <Pill tone="ok">{tr('dash.checkedIn', 'Checked in')}</Pill>
                 : <Button size="xs" variant={status === 'OCCUPIED' ? 'outline' : 'primary'} icon="check" onPress={() => onPress()}>
-                    {status === 'OCCUPIED' ? 'Take over' : 'Check in'}
+                    {status === 'OCCUPIED' ? tr('dash.takeOver', 'Take over') : tr('dash.checkIn', 'Check in')}
                   </Button>
             ) : (
               <Text style={{ fontSize: 11, color: t.ink3 }}>
-                {patient.orders.filter(o => o.status === 'PENDING').length} pending order{patient.orders.filter(o => o.status === 'PENDING').length === 1 ? '' : 's'}
+                {patient.orders.filter(o => o.status === 'PENDING').length} {patient.orders.filter(o => o.status === 'PENDING').length === 1 ? tr('dash.pendingOrder', 'pending order') : tr('dash.pendingOrders', 'pending orders')}
               </Text>
             )}
           </View>

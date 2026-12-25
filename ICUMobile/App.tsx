@@ -3,7 +3,7 @@
  */
 
 import React, { useEffect } from 'react';
-import { StatusBar, View, useColorScheme } from 'react-native';
+import { ActivityIndicator, StatusBar, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeProvider, useTokens } from './src/theme/ThemeContext';
 import { useICU } from './src/data/mockICU';
@@ -13,7 +13,12 @@ import { PatientDetailScreen } from './src/screens/PatientDetailScreen';
 import { TweaksScreen } from './src/screens/TweaksScreen';
 import { ChangePasswordScreen } from './src/screens/ChangePasswordScreen';
 import { Toasts } from './src/components/Toasts';
+import { OfflineBanner } from './src/components/OfflineBanner';
 import { initFcm } from './src/notifications/fcm';
+import { installErrorReporter } from './src/offline/errorReporter';
+
+// Unexpected errors are reported to our own server (no patient data).
+installErrorReporter();
 
 function AppShell() {
   const t = useTokens();
@@ -22,10 +27,17 @@ function AppShell() {
   const user = useICU(s => s.user);
   const mode = useICU(s => s.mode);
   const mustChangePassword = useICU(s => s.mustChangePassword);
+  const restoring = useICU(s => s.restoring);
+  const restoreSession = useICU(s => s.restoreSession);
   const pushToast = useICU(s => s.pushToast);
   const tickVitals = useICU(s => s.tickVitals);
   const insets = useSafeAreaInsets();
   const isDark = useColorScheme() === 'dark';
+
+  // At launch: sign back in if this device was asked to remember the session.
+  useEffect(() => {
+    restoreSession();
+  }, [restoreSession]);
 
   // Live vitals ticker — 1.5s drift
   useEffect(() => {
@@ -46,7 +58,11 @@ function AppShell() {
         barStyle={isDark ? 'light-content' : 'dark-content'}
         backgroundColor={t.surface}
       />
+      <OfflineBanner />
       {(() => {
+        if (restoring) {
+          return <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}><ActivityIndicator color={t.accent} /></View>;
+        }
         if (!isAuthed) return <LoginScreen />;
         // An account still on the shared default password must set its own
         // before anything else is shown.

@@ -6,6 +6,9 @@ import { Icon } from '../components/Icon';
 import { Field } from '../components/Field';
 import { Button } from '../components/Button';
 import { Avatar } from '../components/Avatar';
+import { Checkbox } from '../components/Checkbox';
+import { useT } from '../i18n';
+import { secureStoreAvailable } from '../offline/secureStore';
 
 export function LoginScreen() {
   const t = useTokens();
@@ -14,6 +17,10 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
+  const { t: tr } = useT();
+  // Off unless the person ticks it: on a shared ward device nobody stays signed in.
+  const [remember, setRemember] = useState(false);
+  const canRemember = ICU.mode === 'live' && secureStoreAvailable();
 
   const submit = async (uname?: string, pwd?: string) => {
     setErr('');
@@ -26,7 +33,7 @@ export function LoginScreen() {
     setLoading(true);
     try {
       if (ICU.mode === 'live') {
-        await ICU.realLogin(u, p);
+        await ICU.realLogin(u, p, canRemember && remember);
         ICU.pushToast({ tone: 'ok', msg: 'Signed in' });
       } else {
         const target = ICU.users.find(x => x.name.toLowerCase().includes(u.toLowerCase())
@@ -74,6 +81,12 @@ export function LoginScreen() {
         <View style={{ gap: 14 }}>
           <Field label="Username" value={username} onChangeText={setUsername} placeholder="e.g. sara.ahmed" autoCapitalize="none" autoCorrect={false} />
           <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry />
+          {canRemember ? (
+            <View>
+              <Checkbox checked={remember} onChange={setRemember}>{tr('login.keepSignedIn')}</Checkbox>
+              <Text style={{ fontSize: 11, color: t.ink4, marginTop: 4, marginLeft: 32 }}>{tr('login.keepSignedInHint')}</Text>
+            </View>
+          ) : null}
           {err ? (
             <View style={[styles.error, { backgroundColor: t.critBg, borderColor: t.sigHr }]}>
               <Icon name="alert" size={16} color={t.critFg} />

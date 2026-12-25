@@ -72,51 +72,35 @@ export const DRUG_FREQUENCIES: Array<{ value: string; label: string }> = [
   { value: 'Once Only', label: 'Once Only' },
 ];
 
-// Frequency → number of doses per day (null = infusion/PRN/unknown).
-export function freqTimesPerDay(freq?: string): number | null {
-  const s = (freq || '').toLowerCase().trim();
-  if (!s || s.includes('infusion') || s.includes('prn')) return null;
-  if (s.includes('once only')) return 1;
-  if (/(^|\b)od\b|once daily/.test(s)) return 1;
-  if (/(^|\b)bd\b|twice/.test(s)) return 2;
-  if (/(^|\b)tds\b|thrice|three times/.test(s)) return 3;
-  if (/(^|\b)qid\b|four times/.test(s)) return 4;
-  if (/(^|\b)q12h\b/.test(s)) return 2;
-  if (/(^|\b)q8h\b/.test(s)) return 3;
-  if (/(^|\b)q6h\b/.test(s)) return 4;
-  if (/5\s*x|5 ?times|five times/.test(s)) return 5;
-  if (/6\s*x|q4h|six times/.test(s)) return 6;
-  const m = s.match(/^(\d+)\b/);
-  if (m) { const n = parseInt(m[1], 10); return n >= 1 && n <= 12 ? n : null; }
-  return null;
-}
-// Frequency shown as X1 / X2 / X3 … (or Infusion / PRN).
-export function freqDisplay(freq?: string): string {
-  const n = freqTimesPerDay(freq);
-  if (n) return `X${n}`;
-  if ((freq || '').toLowerCase().includes('infusion')) return 'Infusion';
-  return freq || 'PRN';
-}
-// Earliest "Given" administration (the drug's first actual dose). The dose schedule
-// keys off this — not the MAR-prescription time — so the cadence follows when the drug
-// was really first given. Returns undefined until a dose has been charted.
+// ── Dose frequency and schedule ─────────────────────────
+// The logic lives in src/shared/dosing (one copy for the web app, this app and
+// the server). These exports keep the names the screens already use.
+import {
+  firstGivenAt as sharedFirstGivenAt,
+  type MedicationLike,
+} from '../shared/dosing';
+
+export {
+  freqTimesPerDay, freqDisplay, doseSchedule, overdueDose, isInfusionPaused, isInfusion,
+  formatMinutes, dosePerKg, STATUS_PAUSED, STATUS_RESUMED,
+} from '../shared/dosing';
+
+// Earliest "Given" entry of a drug's history (rows here use `t` for the time).
 export function firstGivenAt(history?: Array<{ status: string; t: string | Date }>): Date | undefined {
-  if (!history?.length) return undefined;
-  const given = history
-    .filter(h => h.status === 'Given')
-    .map(h => new Date(h.t))
-    .filter(d => !isNaN(d.getTime()));
-  if (!given.length) return undefined;
-  return given.reduce((a, b) => (a.getTime() <= b.getTime() ? a : b));
+  return sharedFirstGivenAt((history || []).map(h => ({ status: h.status, timestamp: h.t })));
 }
-// Scheduled dose clock-times ("HH:00"), spread over 24h from the anchor hour (rounded
-// to the nearest hour). Anchor = first-given time. e.g. BD first given 14:25 → 14:00, 02:00.
-export function doseSchedule(anchorTime?: string | Date, freq?: string): string[] {
-  const n = freqTimesPerDay(freq);
-  if (!n || !anchorTime) return [];
-  const d = new Date(anchorTime);
-  if (isNaN(d.getTime())) return [];
-  const anchor = Math.round((d.getHours() * 60 + d.getMinutes()) / 60) % 24;
-  const step = 24 / n;
-  return Array.from({ length: n }, (_, i) => `${String(Math.round(anchor + i * step) % 24).padStart(2, '0')}:00`);
+
+// A medication as shown in the app → the shape the shared dosing logic expects.
+// `history` is newest first, which is what the shared functions rely on.
+export function asDosing(m: {
+  route: string; freq: string; active: boolean; startedAt: Date | string;
+  history: Array<{ status: string; t: Date | string; dose?: string }>;
+}): MedicationLike {
+  return {
+    route: m.route,
+    frequency: m.freq,
+    isActive: m.active,
+    startedAt: m.startedAt,
+    administrations: (m.history || []).map(h => ({ status: h.status, timestamp: h.t, dose: h.dose })),
+  };
 }

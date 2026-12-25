@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Linking } from 'react-native';
 import { useTokens } from '../../theme/ThemeContext';
-import { useICU, fmtAgo, fmtDate, fmtTime, Patient } from '../../data/mockICU';
+import { useICU, fmtDate, fmtTime, Patient } from '../../data/mockICU';
 import { Card, CardHead } from '../../components/Card';
 import { Pill } from '../../components/Pill';
 import { StatusBadge } from '../../components/StatusBadge';
@@ -11,10 +11,12 @@ import { Sheet } from '../../components/Sheet';
 import { Field } from '../../components/Field';
 import * as api from '../../api/endpoints';
 import { getFileUrl } from '../../api/config';
+import { useT } from '../../i18n';
 
 export function OverviewTab({ patient }: { patient: Patient }) {
   const t = useTokens();
   const ICU = useICU();
+  const { t: tr, lang, ago } = useT();
   const r = useICU(s => s.liveReadings[patient.id]);
   const balance = patient.fluidBalance;
   const net = balance.in12h - balance.out12h;
@@ -51,7 +53,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       if (ICU.mode === 'live' && ICU.user) {
         await Promise.all(ids.map(id => api.dismissLab(ICU.user!.id, id)));
       }
-      ICU.pushToast({ tone: 'ok', msg: `Acknowledged ${ids.length}` });
+      ICU.pushToast({ tone: 'ok', msg: `${tr('ovw.acknowledged', 'Acknowledged')} ${ids.length}` });
     } catch (e: any) {
       // Roll back on failure
       setDismissedLabs(prev => {
@@ -59,7 +61,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
         ids.forEach(id => next.delete(id));
         return next;
       });
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Failed to acknowledge' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('ovw.ackFailed', 'Failed to acknowledge') });
     } finally {
       setAckBusy(false);
     }
@@ -67,24 +69,26 @@ export function OverviewTab({ patient }: { patient: Patient }) {
 
   const fullTimeline = useMemo(() => {
     const items: any[] = [];
-    patient.orders.forEach(o => items.push({ id: `o-${o.id}`, t: o.t, title: o.title, kind: 'order', status: o.status, detail: `by ${o.by}` }));
+    patient.orders.forEach(o => items.push({ id: `o-${o.id}`, t: o.t, title: o.title, kind: 'order', status: o.status, detail: `${tr('ovw.by', 'by')} ${o.by}` }));
     patient.medications.forEach(m => {
-      if (m.startedAt) items.push({ id: `m-${m.id}`, t: m.startedAt, title: `Started ${m.name}`, kind: 'med', status: 'STARTED', detail: m.dose });
+      if (m.startedAt) items.push({ id: `m-${m.id}`, t: m.startedAt, title: `${tr('ovw.started', 'Started')} ${m.name}`, kind: 'med', status: 'STARTED', detail: m.dose });
       m.history.forEach(h => items.push({
         id: `mh-${h.id}`,
         t: h.t,
-        title: `${m.name} ${h.status.toLowerCase()}`,
+        title: `${m.name} ${tr(`martab.st.${h.status}`, h.status.toLowerCase())}`,
         kind: 'med',
         status: h.status === 'Given' ? 'COMPLETED' : 'STOPPED',
-        detail: `by ${h.by}`,
+        detail: `${tr('ovw.by', 'by')} ${h.by}`,
       }));
     });
     patient.investigations.forEach(l => items.push({ id: `l-${l.id}`, t: l.t, title: l.title, kind: 'inv', status: 'COMPLETED', detail: l.impression }));
     patient.interventions.forEach(i => items.push({ id: `iv-${i.id}`, t: i.t, title: i.title, kind: 'proc', status: i.status, detail: i.notes }));
-    patient.notes.forEach(n => items.push({ id: `n-${n.id}`, t: n.t, title: n.title, kind: 'note', status: n.type, detail: `by ${n.by}` }));
-    patient.io.forEach(e => items.push({ id: `io-${e.id}`, t: e.t, title: `${e.type === 'IN' ? 'Intake' : 'Output'} · ${e.cat}`, kind: 'io', status: '', detail: `${e.type === 'IN' ? '+' : '−'}${e.amount} ml` }));
+    patient.notes.forEach(n => items.push({ id: `n-${n.id}`, t: n.t, title: n.title, kind: 'note', status: n.type, detail: `${tr('ovw.by', 'by')} ${n.by}` }));
+    patient.io.forEach(e => items.push({ id: `io-${e.id}`, t: e.t, title: `${e.type === 'IN' ? tr('ovw.intake', 'Intake') : tr('ovw.output', 'Output')} · ${e.cat}`, kind: 'io', status: '', detail: `${e.type === 'IN' ? '+' : '−'}${e.amount} ml` }));
     return items.sort((a, b) => new Date(b.t).getTime() - new Date(a.t).getTime());
-  }, [patient]);
+    // lang: the titles above are translated, so rebuild them when the language changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [patient, lang]);
   const timeline = fullTimeline.slice(0, 10);
   const [showHistory, setShowHistory] = useState(false);
 
@@ -113,9 +117,9 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       const hosted = await api.hostReport(html, `discharge-${patient.mrn || patient.id}`);
       await Linking.openURL(getFileUrl(hosted.url));
       setShowDischarge(false);
-      ICU.pushToast({ tone: 'info', msg: 'Opened summary — tap ⋮ → Print → Save as PDF' });
+      ICU.pushToast({ tone: 'info', msg: tr('ovw.openedSummary', 'Opened summary — tap ⋮ → Print → Save as PDF') });
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Failed to generate summary' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('ovw.summaryFailed', 'Failed to generate summary') });
     } finally {
       setDischargeBusy(false);
     }
@@ -126,7 +130,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       {/* PMH chips */}
       {patient.comorbidities && patient.comorbidities.length > 0 && (
         <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Text style={{ fontSize: 10, fontWeight: '700', color: t.ink3, letterSpacing: 1.4, paddingVertical: 4 }}>PMH</Text>
+          <Text style={{ fontSize: 10, fontWeight: '700', color: t.ink3, letterSpacing: 1.4, paddingVertical: 4 }}>{tr('ovw.pmh', 'PMH')}</Text>
           {patient.comorbidities.map(c => (
             <Pill key={c} tone="warn">
               <Text style={{ color: t.warnFg, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>{c}</Text>
@@ -143,9 +147,9 @@ export function OverviewTab({ patient }: { patient: Patient }) {
               <Icon name="alert" size={14} color="#ffffff" />
             </View>
             <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={{ fontSize: 13, fontWeight: '600', color: t.critFg }}>Abnormal lab results</Text>
+              <Text style={{ fontSize: 13, fontWeight: '600', color: t.critFg }}>{tr('ovw.abnormalLabs', 'Abnormal lab results')}</Text>
               <Text style={{ fontSize: 11, color: t.critFg, opacity: 0.85 }}>
-                {abnormalLabs.length} pending review
+                {abnormalLabs.length} {tr('ovw.pendingReview', 'pending review')}
               </Text>
             </View>
             <Button
@@ -157,7 +161,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
               disabled={ackBusy}
               loading={ackBusy}
             >
-              {ackBusy ? 'Acknowledging…' : `Acknowledge${abnormalLabs.length > 1 ? ` (${abnormalLabs.length})` : ''}`}
+              {ackBusy ? tr('ovw.acknowledging', 'Acknowledging…') : `${tr('ovw.acknowledge', 'Acknowledge')}${abnormalLabs.length > 1 ? ` (${abnormalLabs.length})` : ''}`}
             </Button>
           </View>
         </Card>
@@ -166,8 +170,8 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       {/* Top tile row: Vitals + 12h Balance */}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         <Card tight style={{ flex: 1 }}>
-          <CardHead title="Vitals" subtitle={`${fmtAgo(r.t)} ago`} icon="activity" iconTone="info"
-            right={<Pill tone="info"><Text style={{ color: t.infoFg, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>LIVE</Text></Pill>}
+          <CardHead title={tr('tab.vitals', 'Vitals')} subtitle={ago(r.t)} icon="activity" iconTone="info"
+            right={<Pill tone="info"><Text style={{ color: t.infoFg, fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>{tr('dash.live', 'LIVE')}</Text></Pill>}
           />
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
             <View style={{ width: '47%' }}>
@@ -183,14 +187,14 @@ export function OverviewTab({ patient }: { patient: Patient }) {
               <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigSpo }}>{r.spo}%</Text>
             </View>
             <View style={{ width: '47%' }}>
-              <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>TEMP</Text>
+              <Text style={{ fontSize: 9, fontWeight: '700', color: t.ink3, letterSpacing: 1 }}>{tr('dash.temp', 'TEMP')}</Text>
               <Text style={{ fontSize: 20, fontWeight: '700', color: t.sigTemp }}>{r.temp}°</Text>
             </View>
           </View>
         </Card>
 
         <Card tight style={{ flex: 1 }}>
-          <CardHead title="12h Balance" subtitle="Net flow" icon="droplet" iconTone={net > 1500 ? 'warn' : 'info'} />
+          <CardHead title={tr('ovw.balance12h', '12h Balance')} subtitle={tr('ovw.netFlow', 'Net flow')} icon="droplet" iconTone={net > 1500 ? 'warn' : 'info'} />
           <Text style={{
             fontSize: 28,
             fontWeight: '700',
@@ -200,7 +204,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
             {net > 0 ? '+' : ''}{net} <Text style={{ fontSize: 12, color: t.ink3, fontWeight: '500' }}>ml</Text>
           </Text>
           <Text style={{ fontSize: 11, color: t.ink3, marginTop: 4 }}>
-            In <Text style={{ fontWeight: '700', color: t.sigSpo }}>{balance.in12h}</Text> · Out <Text style={{ fontWeight: '700', color: t.sigTemp }}>{balance.out12h}</Text>
+            {tr('ovw.in', 'In')} <Text style={{ fontWeight: '700', color: t.sigSpo }}>{balance.in12h}</Text> · {tr('ovw.out', 'Out')} <Text style={{ fontWeight: '700', color: t.sigTemp }}>{balance.out12h}</Text>
           </Text>
           <View style={[styles.barTrack, { backgroundColor: t.surface3 }]}>
             <View style={{ flex: balance.in12h, backgroundColor: t.sigSpo }} />
@@ -211,9 +215,9 @@ export function OverviewTab({ patient }: { patient: Patient }) {
 
       {/* Active support */}
       <Card tight>
-        <CardHead title="Active support" subtitle={`${activeMeds.length || '0'} infusions running`} icon="syringe" iconTone="info" />
+        <CardHead title={tr('ovw.activeSupport', 'Active support')} subtitle={`${activeMeds.length || '0'} ${tr('ovw.infusionsRunning', 'infusions running')}`} icon="syringe" iconTone="info" />
         {activeMeds.length === 0
-          ? <Text style={{ textAlign: 'center', color: t.ink3, fontSize: 12, paddingVertical: 12 }}>No active support</Text>
+          ? <Text style={{ textAlign: 'center', color: t.ink3, fontSize: 12, paddingVertical: 12 }}>{tr('ovw.noActiveSupport', 'No active support')}</Text>
           : <View style={{ gap: 8 }}>
               {activeMeds.map(m => {
                 const overdue = m.days > m.duration;
@@ -242,13 +246,13 @@ export function OverviewTab({ patient }: { patient: Patient }) {
 
       {/* Recent activity timeline */}
       <Card>
-        <CardHead title="Recent activity" subtitle="Last 10 events" icon="clock" iconTone="info"
-          right={<Button size="xs" variant="ghost" onPress={() => setShowHistory(true)}>Full history</Button>}
+        <CardHead title={tr('ovw.recentActivity', 'Recent activity')} subtitle={tr('ovw.last10', 'Last 10 events')} icon="clock" iconTone="info"
+          right={<Button size="xs" variant="ghost" onPress={() => setShowHistory(true)}>{tr('ovw.fullHistory', 'Full history')}</Button>}
         />
         <View style={{ position: 'relative', paddingLeft: 20 }}>
           <View style={{ position: 'absolute', left: 5, top: 4, bottom: 4, width: 1, backgroundColor: t.line }} />
           {timeline.length === 0
-            ? <Text style={{ textAlign: 'center', fontSize: 12, color: t.ink3, paddingVertical: 8 }}>No recent activity</Text>
+            ? <Text style={{ textAlign: 'center', fontSize: 12, color: t.ink3, paddingVertical: 8 }}>{tr('ovw.noRecentActivity', 'No recent activity')}</Text>
             : timeline.map(ev => {
                 const kindColor = ({
                   med: t.accent,
@@ -267,7 +271,7 @@ export function OverviewTab({ patient }: { patient: Patient }) {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                       <Text style={{ fontSize: 13, fontWeight: '500', color: t.ink, flexShrink: 1 }}>{ev.title}</Text>
                       <StatusBadge status={ev.status} />
-                      <Text style={{ fontSize: 10, color: t.ink3, marginLeft: 'auto' }}>{fmtAgo(ev.t)} ago</Text>
+                      <Text style={{ fontSize: 10, color: t.ink3, marginLeft: 'auto' }}>{ago(ev.t)}</Text>
                     </View>
                     {ev.detail ? <Text style={{ fontSize: 11, fontStyle: 'italic', color: t.ink3, marginTop: 2 }} numberOfLines={2}>{ev.detail}</Text> : null}
                   </View>
@@ -278,10 +282,10 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       </Card>
 
       {/* Discharge summary */}
-      <Button variant="outline" icon="fileText" fullWidth onPress={openDischarge}>Discharge summary</Button>
+      <Button variant="outline" icon="fileText" fullWidth onPress={openDischarge}>{tr('ovw.dischargeSummary', 'Discharge summary')}</Button>
 
       {/* Full history sheet */}
-      <Sheet open={showHistory} onClose={() => setShowHistory(false)} title={`Full history · ${fullTimeline.length} events`}>
+      <Sheet open={showHistory} onClose={() => setShowHistory(false)} title={`${tr('ovw.fullHistory', 'Full history')} · ${fullTimeline.length} ${tr('ovw.events', 'events')}`}>
         <ScrollView style={{ maxHeight: 460 }}>
           <View style={{ position: 'relative', paddingLeft: 20 }}>
             <View style={{ position: 'absolute', left: 5, top: 4, bottom: 4, width: 1, backgroundColor: t.line }} />
@@ -304,17 +308,17 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       </Sheet>
 
       {/* Discharge summary sheet */}
-      <Sheet open={showDischarge} onClose={() => !dischargeBusy && setShowDischarge(false)} title="Discharge summary"
+      <Sheet open={showDischarge} onClose={() => !dischargeBusy && setShowDischarge(false)} title={tr('ovw.dischargeSummary', 'Discharge summary')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowDischarge(false)} disabled={dischargeBusy}>Cancel</Button>
-          <Button variant="primary" icon="printer" onPress={generateDischarge} loading={dischargeBusy} disabled={dischargeBusy}>Generate</Button>
+          <Button variant="outline" onPress={() => setShowDischarge(false)} disabled={dischargeBusy}>{tr('btn.cancel', 'Cancel')}</Button>
+          <Button variant="primary" icon="printer" onPress={generateDischarge} loading={dischargeBusy} disabled={dischargeBusy}>{tr('ovw.generate', 'Generate')}</Button>
         </>}
       >
         <View style={{ gap: 12 }}>
-          <Field label="Diagnosis" value={dc.diagnosis} onChangeText={(v) => setDc(p => ({ ...p, diagnosis: v }))} />
-          <Field label="Hospital course" multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={dc.course} onChangeText={(v) => setDc(p => ({ ...p, course: v }))} />
-          <Field label="Discharge medications" multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={dc.meds} onChangeText={(v) => setDc(p => ({ ...p, meds: v }))} />
-          <Field label="Follow-up" multiline numberOfLines={2} style={{ minHeight: 56, textAlignVertical: 'top' }} value={dc.followUp} onChangeText={(v) => setDc(p => ({ ...p, followUp: v }))} />
+          <Field label={tr('ovw.diagnosis', 'Diagnosis')} value={dc.diagnosis} onChangeText={(v) => setDc(p => ({ ...p, diagnosis: v }))} />
+          <Field label={tr('ovw.hospitalCourse', 'Hospital course')} multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={dc.course} onChangeText={(v) => setDc(p => ({ ...p, course: v }))} />
+          <Field label={tr('ovw.dischargeMeds', 'Discharge medications')} multiline numberOfLines={4} style={{ minHeight: 90, textAlignVertical: 'top' }} value={dc.meds} onChangeText={(v) => setDc(p => ({ ...p, meds: v }))} />
+          <Field label={tr('ovw.followUp', 'Follow-up')} multiline numberOfLines={2} style={{ minHeight: 56, textAlignVertical: 'top' }} value={dc.followUp} onChangeText={(v) => setDc(p => ({ ...p, followUp: v }))} />
         </View>
       </Sheet>
     </View>

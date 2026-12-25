@@ -10,11 +10,20 @@ import { Icon } from '../../components/Icon';
 import { PrintIntervalPicker, filterByInterval, intervalLabel, PrintInterval } from '../../components/PrintIntervalPicker';
 import * as api from '../../api/endpoints';
 import { getFileUrl } from '../../api/config';
+import { useT } from '../../i18n';
+import { fluidSummary, formatBalance } from '../../shared/fluid';
+import type { FluidPeriod } from '../../shared/fluid';
+import { IO_AMOUNT_LIMIT, limitProblem } from '../../shared/ranges';
 
 // Categories mirror the desktop webapp's I/O form.
 const IO_CATEGORIES: Record<'IN' | 'OUT', string[]> = {
   IN: ['IV Fluid', 'PO Intake', 'Blood Product', 'Enteral Feed'],
   OUT: ['Urine', 'Stool', 'NG Output', 'Drain'],
+};
+// Display labels for the saved category values above (the value itself is what is stored).
+const IO_CATEGORY_KEYS: Record<string, string> = {
+  'IV Fluid': 'iotab.catIvFluid', 'PO Intake': 'iotab.catPoIntake', 'Blood Product': 'iotab.catBlood', 'Enteral Feed': 'iotab.catEnteral',
+  'Urine': 'io.urine', 'Stool': 'iotab.catStool', 'NG Output': 'iotab.catNg', 'Drain': 'iotab.catDrain',
 };
 
 export function IOTab({ patient }: { patient: Patient }) {
@@ -29,6 +38,9 @@ export function IOTab({ patient }: { patient: Patient }) {
   const [printBusy, setPrintBusy] = useState(false);
   const [printInterval, setPrintInterval] = useState<PrintInterval>(12);
   const [customHours, setCustomHours] = useState('');
+  const [saving, setSaving] = useState(false);
+  const { t: tr } = useT();
+  const catLabel = (cat: string) => (IO_CATEGORY_KEYS[cat] ? tr(IO_CATEGORY_KEYS[cat], cat) : cat);
   // When switching Input/Output, snap category to the first valid one for that type.
   const selectType = (next: 'IN' | 'OUT') => {
     setIoType(next);
@@ -47,15 +59,38 @@ export function IOTab({ patient }: { patient: Patient }) {
       const hosted = await api.hostReport(html, `io-${patient.mrn || patient.id}`);
       await Linking.openURL(getFileUrl(hosted.url));
       setShowPrint(false);
-      ICU.pushToast({ tone: 'info', msg: 'Opened report — tap ⋮ → Print → Save as PDF' });
+      ICU.pushToast({ tone: 'info', msg: tr('vitaltab.openedReport', 'Opened report — tap ⋮ → Print → Save as PDF') });
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Print failed' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('vitaltab.printFailed', 'Print failed') });
     } finally {
       setPrintBusy(false);
     }
   };
-  const balance = patient.fluidBalance;
-  const net = balance.in12h - balance.out12h;
+  // Balances for the standard periods: this shift, the previous one, the last
+  // 24 hours, the chart day (08:00–08:00) and the whole stay.
+  const periods = useMemo(() => {
+    const list = fluidSummary(
+      patient.io.map(e => ({ type: e.type, amount: e.amount, timestamp: e.t, category: e.cat })),
+      new Date(),
+      { weightKg: patient.weightKg, admittedAt: patient.admittedAt },
+    );
+    const by: Record<string, FluidPeriod> = {};
+    list.forEach(p => { by[p.key] = p; });
+    return by;
+  }, [patient.io, patient.weightKg, patient.admittedAt]);
+  const shift = periods.shift;
+  const balance = { in12h: shift.totals.input, out12h: shift.totals.output };
+  const net = shift.totals.balance;
+  const hhmm = (d?: Date) => d ? fmtTime(d) : '';
+  const periodLabel = (p: FluidPeriod): string => {
+    switch (p.key) {
+      case 'previousShift': return `${tr('io.previousShift')} · ${p.shiftType === 'DAY' ? tr('shift.day') : tr('shift.night')}`;
+      case 'last24h': return tr('io.last24h');
+      case 'chartDay': return `${tr('io.chartDay')} · 08:00`;
+      case 'cumulative': return tr('io.wholeStay');
+      default: return tr('io.thisShift');
+    }
+  };
 
   const grouped = useMemo(() => {
     const ins: Record<string, number> = {};
@@ -71,7 +106,8 @@ export function IOTab({ patient }: { patient: Patient }) {
     <View style={{ gap: 12 }}>
       {/* Headline balance */}
       <Card>
-        <CardHead title="12h balance" subtitle="Fluid in vs out" icon="droplet" iconTone="info"
+        <CardHead title={`${tr('io.thisShift')} · ${shift.shiftType === 'DAY' ? tr('shift.day') : tr('shift.night')}`}
+          subtitle={`${hhmm(shift.window.start)} – ${hhmm(shift.window.end)}`} icon="droplet" iconTone="info"
           right={<View style={{ flexDirection: 'row', gap: 6 }}>
             <Button size="icon-sm" variant="outline" icon="printer" onPress={() => setShowPrint(true)} />
             <Button size="icon-sm" variant="outline" icon="plus" onPress={() => setShowAdd(true)} />
@@ -89,12 +125,12 @@ export function IOTab({ patient }: { patient: Patient }) {
         </View>
         <View style={{ flexDirection: 'row', gap: 8, marginTop: 6 }}>
           <View style={[styles.bigStat, { backgroundColor: t.sigSpo + '14' }]}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigSpo, letterSpacing: 1 }}>IN</Text>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigSpo, letterSpacing: 1 }}>{tr('iotab.in', 'IN')}</Text>
             <Text style={{ fontSize: 22, fontWeight: '700', color: t.sigSpo }}>{balance.in12h}</Text>
             <Text style={{ fontSize: 10, color: t.ink3 }}>ml</Text>
           </View>
           <View style={[styles.bigStat, { backgroundColor: t.sigTemp + '14' }]}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigTemp, letterSpacing: 1 }}>OUT</Text>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigTemp, letterSpacing: 1 }}>{tr('iotab.out', 'OUT')}</Text>
             <Text style={{ fontSize: 22, fontWeight: '700', color: t.sigTemp }}>{balance.out12h}</Text>
             <Text style={{ fontSize: 10, color: t.ink3 }}>ml</Text>
           </View>
@@ -103,29 +139,60 @@ export function IOTab({ patient }: { patient: Patient }) {
           <View style={{ flex: balance.in12h, backgroundColor: t.sigSpo }} />
           <View style={{ flex: balance.out12h, backgroundColor: t.sigTemp }} />
         </View>
+        {shift.urineMlKgHr != null && (
+          <Text style={{ fontSize: 11, marginTop: 8, color: shift.urineMlKgHr < 0.5 ? t.critFg : t.ink3, fontWeight: shift.urineMlKgHr < 0.5 ? '700' : '400' }}>
+            {tr('io.urine')} {shift.urineMlKgHr} mL/kg/h
+          </Text>
+        )}
       </Card>
+
+      {/* The other standard periods */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+        {(['previousShift', 'last24h', 'chartDay', 'cumulative'] as const).map(key => {
+          const p = periods[key];
+          if (!p) return null;
+          const positive = p.totals.balance > 0;
+          return (
+            <View key={key} style={{ width: '47.5%', flexGrow: 1, padding: 12, borderRadius: 14, borderWidth: 1, borderColor: t.line, backgroundColor: t.surface }}>
+              <Text style={{ fontSize: 10, fontWeight: '700', color: t.ink3, letterSpacing: 0.5, textTransform: 'uppercase' }} numberOfLines={1}>{periodLabel(p)}</Text>
+              <Text style={{ fontSize: 20, fontWeight: '700', color: p.totals.balance === 0 ? t.ink3 : positive ? t.sigSpo : t.sigTemp, marginTop: 2 }}>
+                {formatBalance(p.totals.balance)}
+              </Text>
+              <Text style={{ fontSize: 11, color: t.ink3 }}>↓ {p.totals.input} · ↑ {p.totals.output} mL</Text>
+              {p.urineMlKgHr != null && (
+                <Text style={{ fontSize: 11, color: p.urineMlKgHr < 0.5 ? t.critFg : t.ink3, fontWeight: p.urineMlKgHr < 0.5 ? '700' : '400' }}>
+                  {tr('io.urine')} {p.urineMlKgHr} mL/kg/h
+                </Text>
+              )}
+            </View>
+          );
+        })}
+      </View>
+      {patient.weightKg == null && (
+        <Text style={{ fontSize: 11, color: t.ink3 }}>{tr('io.needWeight')}</Text>
+      )}
 
       {/* Breakdown */}
       <Card tight>
-        <CardHead title="Breakdown" subtitle="By category" icon="filter" />
+        <CardHead title={tr('iotab.breakdown', 'Breakdown')} subtitle={tr('iotab.byCategory', 'By category')} icon="filter" />
         <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigSpo, letterSpacing: 1, marginBottom: 4 }}>↑ INTAKE</Text>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigSpo, letterSpacing: 1, marginBottom: 4 }}>↑ {tr('iotab.intake', 'INTAKE')}</Text>
             {Object.keys(grouped.ins).length === 0 ? <Text style={{ fontSize: 12, color: t.ink3 }}>—</Text>
               : Object.entries(grouped.ins).map(([k, v]) => (
                 <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                  <Text style={{ fontSize: 12, color: t.ink2 }}>{k}</Text>
+                  <Text style={{ fontSize: 12, color: t.ink2 }}>{catLabel(k)}</Text>
                   <Text style={{ fontSize: 12, fontWeight: '500', color: t.ink }}>{v}</Text>
                 </View>
               ))
             }
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigTemp, letterSpacing: 1, marginBottom: 4 }}>↓ OUTPUT</Text>
+            <Text style={{ fontSize: 10, fontWeight: '700', color: t.sigTemp, letterSpacing: 1, marginBottom: 4 }}>↓ {tr('iotab.output', 'OUTPUT')}</Text>
             {Object.keys(grouped.outs).length === 0 ? <Text style={{ fontSize: 12, color: t.ink3 }}>—</Text>
               : Object.entries(grouped.outs).map(([k, v]) => (
                 <View key={k} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                  <Text style={{ fontSize: 12, color: t.ink2 }}>{k}</Text>
+                  <Text style={{ fontSize: 12, color: t.ink2 }}>{catLabel(k)}</Text>
                   <Text style={{ fontSize: 12, fontWeight: '500', color: t.ink }}>{v}</Text>
                 </View>
               ))
@@ -136,9 +203,9 @@ export function IOTab({ patient }: { patient: Patient }) {
 
       {/* Entries */}
       <Card tight>
-        <CardHead title="Entries" subtitle={`${patient.io.length} recorded`} icon="clipboard" />
+        <CardHead title={tr('iotab.entries', 'Entries')} subtitle={`${patient.io.length} ${tr('iotab.recorded', 'recorded')}`} icon="clipboard" />
         {patient.io.length === 0
-          ? <Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>No I/O entries recorded.</Text>
+          ? <Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>{tr('iotab.noEntries', 'No I/O entries recorded.')}</Text>
           : <View style={{ gap: 6 }}>
               {[...patient.io].sort((a, b) => new Date(b.t).getTime() - new Date(a.t).getTime()).map(e => (
                 <View key={e.id} style={[styles.entryRow, { borderTopColor: t.line }]}>
@@ -150,7 +217,7 @@ export function IOTab({ patient }: { patient: Patient }) {
                       color={e.type === 'IN' ? t.sigSpo : t.sigTemp} />
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text style={{ fontSize: 12, fontWeight: '500', color: t.ink }} numberOfLines={1}>{e.cat}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: '500', color: t.ink }} numberOfLines={1}>{catLabel(e.cat)}</Text>
                     <Text style={{ fontSize: 10, color: t.ink3 }} numberOfLines={1}>{fmtTime(e.t)} · {e.notes || '—'}</Text>
                   </View>
                   <Text style={{ fontSize: 14, fontWeight: '600', color: e.type === 'IN' ? t.sigSpo : t.sigTemp }}>
@@ -162,45 +229,54 @@ export function IOTab({ patient }: { patient: Patient }) {
         }
       </Card>
 
-      <Sheet open={showAdd} onClose={() => setShowAdd(false)} title="New I/O entry"
+      <Sheet open={showAdd} onClose={() => !saving && setShowAdd(false)} title={tr('iotab.newEntry', 'New I/O entry')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowAdd(false)}>Cancel</Button>
-          <Button variant="primary" onPress={async () => {
+          <Button variant="outline" onPress={() => setShowAdd(false)} disabled={saving}>{tr('btn.cancel', 'Cancel')}</Button>
+          <Button variant="primary" loading={saving} disabled={saving} onPress={async () => {
             const amt = Number(ioAmount);
-            if (!Number.isFinite(amt) || amt <= 0) {
-              ICU.pushToast({ tone: 'crit', msg: 'Enter a valid amount' });
+            if (ioAmount.trim() === '' || !Number.isFinite(amt) || amt <= 0) {
+              ICU.pushToast({ tone: 'crit', msg: tr('iotab.enterAmount', 'Enter a valid amount') });
               return;
             }
-            setShowAdd(false);
-            if (ICU.mode === 'live') {
-              await ICU.addIOLive(patient.id, { type: ioType, category: ioCategory, amount: amt, notes: ioNotes });
-            } else {
-              ICU.pushToast({ tone: 'ok', msg: 'Entry recorded (demo)' });
+            const problem = limitProblem(amt, IO_AMOUNT_LIMIT);
+            if (problem) { ICU.pushToast({ tone: 'crit', msg: problem }); return; }
+            setSaving(true);
+            try {
+              if (ICU.mode === 'live') {
+                const outcome = await ICU.addIOLive(patient.id, { type: ioType, category: ioCategory, amount: amt, notes: ioNotes });
+                // Not saved (the reason was shown): keep the sheet so nothing has to be retyped.
+                if (outcome === 'failed') return;
+              } else {
+                ICU.pushToast({ tone: 'ok', msg: tr('iotab.recordedDemo', 'Entry recorded (demo)') });
+              }
+              setShowAdd(false);
+              setIoAmount(''); setIoNotes('');
+            } finally {
+              setSaving(false);
             }
-            setIoAmount(''); setIoNotes('');
-          }}>Save</Button>
+          }}>{tr('btn.save', 'Save')}</Button>
         </>}
       >
         <View style={{ gap: 10 }}>
           <View>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Type</Text>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{tr('lines.type', 'Type')}</Text>
             <View style={{ flexDirection: 'row', gap: 6 }}>
               <Button
                 variant="outline"
                 style={{ flex: 1, backgroundColor: ioType === 'IN' ? t.surface2 : undefined, borderColor: ioType === 'IN' ? t.sigSpo : t.line2 }}
                 icon="arrowDown" color={t.sigSpo}
                 onPress={() => selectType('IN')}
-              >Input</Button>
+              >{tr('iotab.inputType', 'Input')}</Button>
               <Button
                 variant="outline"
                 style={{ flex: 1, backgroundColor: ioType === 'OUT' ? t.surface2 : undefined, borderColor: ioType === 'OUT' ? t.sigTemp : t.line2 }}
                 icon="arrowUp" color={t.sigTemp}
                 onPress={() => selectType('OUT')}
-              >Output</Button>
+              >{tr('iotab.outputType', 'Output')}</Button>
             </View>
           </View>
           <View>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Category</Text>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{tr('iotab.category', 'Category')}</Text>
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
               {IO_CATEGORIES[ioType].map(cat => {
                 const on = ioCategory === cat;
@@ -216,33 +292,33 @@ export function IOTab({ patient }: { patient: Patient }) {
                       backgroundColor: on ? tint + '1f' : t.surface,
                     }}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: on ? '700' : '500', color: on ? t.ink : t.ink2 }}>{cat}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: on ? '700' : '500', color: on ? t.ink : t.ink2 }}>{catLabel(cat)}</Text>
                   </Pressable>
                 );
               })}
             </View>
           </View>
-          <Field label="Amount (ml)" placeholder="e.g. 250" keyboardType="numeric" value={ioAmount} onChangeText={setIoAmount} />
-          <Field label="Notes" placeholder="Optional" multiline numberOfLines={2} style={{ minHeight: 60, textAlignVertical: 'top' }} value={ioNotes} onChangeText={setIoNotes} />
+          <Field label={tr('iotab.amount', 'Amount')} unit="mL" placeholder={tr('iotab.eg250', 'e.g. 250')} keyboardType="numeric" value={ioAmount} onChangeText={setIoAmount} />
+          <Field label={tr('lines.notes', 'Notes')} placeholder={tr('common.optional', 'Optional')} multiline numberOfLines={2} style={{ minHeight: 60, textAlignVertical: 'top' }} value={ioNotes} onChangeText={setIoNotes} />
         </View>
       </Sheet>
 
       {/* Print I/O chart → hosted HTML report → Print / Save-as-PDF */}
-      <Sheet open={showPrint} onClose={() => !printBusy && setShowPrint(false)} title="Print I/O chart"
+      <Sheet open={showPrint} onClose={() => !printBusy && setShowPrint(false)} title={tr('iotab.printTitle', 'Print I/O chart')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowPrint(false)} disabled={printBusy}>Cancel</Button>
+          <Button variant="outline" onPress={() => setShowPrint(false)} disabled={printBusy}>{tr('btn.cancel', 'Cancel')}</Button>
           <Button variant="primary" icon="printer" onPress={handlePrint} loading={printBusy} disabled={printBusy}>
-            {printBusy ? 'Preparing…' : 'Open report'}
+            {printBusy ? tr('vitaltab.preparing', 'Preparing…') : tr('vitaltab.openReport', 'Open report')}
           </Button>
         </>}
       >
         <View style={{ gap: 12 }}>
           <PrintIntervalPicker value={printInterval} onChange={setPrintInterval} customHours={customHours} onCustomChange={setCustomHours} />
           <Text style={{ fontSize: 12, color: t.ink3 }}>
-            <Text style={{ fontWeight: '700' }}>{printCount}</Text> entr{printCount === 1 ? 'y' : 'ies'} in range · opens as an A4 report in your browser.
+            <Text style={{ fontWeight: '700' }}>{printCount}</Text> {printCount === 1 ? tr('iotab.entry', 'entry') : tr('signoff.entries', 'entries')} {tr('vitaltab.inRangeOpens', 'in range · opens as an A4 report in your browser.')}
           </Text>
           <Text style={{ fontSize: 12, color: t.ink3 }}>
-            Once it opens, tap the menu (⋮) → <Text style={{ fontWeight: '700' }}>Print</Text> → <Text style={{ fontWeight: '700' }}>Save as PDF</Text> or your printer.
+            {tr('vitaltab.onceOpens', 'Once it opens, tap the menu (⋮)')} {tr('vitaltab.arrow', '→')} <Text style={{ fontWeight: '700' }}>{tr('vitaltab.print', 'Print')}</Text> {tr('vitaltab.arrow', '→')} <Text style={{ fontWeight: '700' }}>{tr('vitaltab.savePdf', 'Save as PDF')}</Text> {tr('vitaltab.orPrinter', 'or your printer.')}
           </Text>
         </View>
       </Sheet>

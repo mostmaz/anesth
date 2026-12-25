@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, Linking, Pressable } from 'react-native';
 import { launchCamera, launchImageLibrary, Asset } from 'react-native-image-picker';
 import { useTokens } from '../../theme/ThemeContext';
-import { useICU, fmtTime, fmtDate, fmtAgo, Patient, Investigation } from '../../data/mockICU';
+import { useICU, fmtTime, fmtDate, Patient, Investigation } from '../../data/mockICU';
 import { Card } from '../../components/Card';
 import { Pill } from '../../components/Pill';
 import { Icon } from '../../components/Icon';
@@ -13,6 +13,7 @@ import { Field } from '../../components/Field';
 import { LineChart } from '../../components/LineChart';
 import * as api from '../../api/endpoints';
 import { getFileUrl } from '../../api/config';
+import { useT } from '../../i18n';
 
 // Extract the leading numeric value from a lab value string (e.g. "48 mmHg" -> 48).
 const parseLabNum = (v: string): number | null => {
@@ -25,6 +26,7 @@ const parseLabNum = (v: string): number | null => {
 export function LabsTab({ patient, userRole }: { patient: Patient; userRole: string }) {
   const t = useTokens();
   const ICU = useICU();
+  const { t: tr, ago } = useT();
   const [tab, setTab] = useState<'labs' | 'imaging' | 'cardio'>('labs');
   const [openInv, setOpenInv] = useState<Investigation | null>(null);
   const [trendParam, setTrendParam] = useState<string | null>(null);
@@ -64,7 +66,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
 
   const requireLive = (): boolean => {
     if (ICU.mode !== 'live') {
-      ICU.pushToast({ tone: 'warn', msg: 'Switch to Live mode to upload results' });
+      ICU.pushToast({ tone: 'warn', msg: tr('labstab.liveToUpload', 'Switch to Live mode to upload results') });
       return false;
     }
     return true;
@@ -82,7 +84,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
     });
     if (result.didCancel) return null;
     if (result.errorCode) {
-      ICU.pushToast({ tone: 'crit', msg: `Picker: ${result.errorMessage || result.errorCode}` });
+      ICU.pushToast({ tone: 'crit', msg: `${tr('labstab.picker', 'Picker')}: ${result.errorMessage || result.errorCode}` });
       return null;
     }
     return result.assets?.[0] || null;
@@ -104,10 +106,10 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
     try {
       const asset = await pickAsset(source);
       if (!asset?.uri) return;
-      ICU.pushToast({ tone: 'info', msg: 'Uploading…' });
+      ICU.pushToast({ tone: 'info', msg: tr('labstab.uploading', 'Uploading…') });
       const imageUrl = await uploadAsset(asset);
 
-      ICU.pushToast({ tone: 'info', msg: 'Analyzing report with AI…' });
+      ICU.pushToast({ tone: 'info', msg: tr('labstab.analyzing', 'Analyzing report with AI…') });
       const extracted: any = await api.ocrAnalyze(imageUrl, 'LAB');
       const groups: any[] = Array.isArray(extracted) ? extracted : [extracted];
 
@@ -138,12 +140,12 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
       await ICU.loadInvestigations(patient.id);
       setShowLabPick(false);
       if (created === 0) {
-        ICU.pushToast({ tone: 'warn', msg: 'No results detected — try a clearer photo' });
+        ICU.pushToast({ tone: 'warn', msg: tr('labstab.noneDetected', 'No results detected — try a clearer photo') });
       } else {
-        ICU.pushToast({ tone: 'ok', msg: `Added ${created} result${created === 1 ? '' : 's'}` });
+        ICU.pushToast({ tone: 'ok', msg: `${tr('labstab.added', 'Added')} ${created} ${created === 1 ? tr('labstab.result', 'result') : tr('labstab.results', 'results')}` });
       }
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Upload failed' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('labstab.uploadFailed', 'Upload failed') });
     } finally {
       setUploadBusy(false);
     }
@@ -165,12 +167,12 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
 
   const handleManualSave = async () => {
     if (!requireLive()) return;
-    if (!manualTitle.trim()) { ICU.pushToast({ tone: 'crit', msg: 'Enter a title (e.g. CT Head)' }); return; }
+    if (!manualTitle.trim()) { ICU.pushToast({ tone: 'crit', msg: tr('labstab.enterTitle', 'Enter a title (e.g. CT Head)') }); return; }
     setUploadBusy(true);
     try {
       let imageUrl: string | undefined;
       if (manualAsset?.uri) {
-        ICU.pushToast({ tone: 'info', msg: 'Uploading image…' });
+        ICU.pushToast({ tone: 'info', msg: tr('labstab.uploadingImage', 'Uploading image…') });
         imageUrl = await uploadAsset(manualAsset);
       }
       const isCardio = tab === 'cardio';
@@ -186,9 +188,9 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
       });
       await ICU.loadInvestigations(patient.id);
       setShowManual(false);
-      ICU.pushToast({ tone: 'ok', msg: 'Study added' });
+      ICU.pushToast({ tone: 'ok', msg: tr('labstab.studyAdded', 'Study added') });
     } catch (e: any) {
-      ICU.pushToast({ tone: 'crit', msg: e?.message || 'Save failed' });
+      ICU.pushToast({ tone: 'crit', msg: e?.message || tr('labstab.saveFailed', 'Save failed') });
     } finally {
       setUploadBusy(false);
     }
@@ -206,7 +208,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
   const openAttachment = (inv: Investigation) => {
     if (!inv.imageUrl) return;
     Linking.openURL(getFileUrl(inv.imageUrl)).catch(() =>
-      ICU.pushToast({ tone: 'crit', msg: 'Could not open attachment' }),
+      ICU.pushToast({ tone: 'crit', msg: tr('labstab.openFailed', 'Could not open attachment') }),
     );
   };
 
@@ -214,13 +216,13 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
     <View style={{ gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View style={{ flex: 1 }}>
-          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>Investigations</Text>
+          <Text style={{ fontSize: 16, fontWeight: '600', color: t.ink }}>{tr('labstab.title', 'Investigations')}</Text>
           <Text style={{ fontSize: 11, color: t.ink3 }}>
-            {patient.investigations.length} results · {patient.investigations.filter(l => l.abnormal).length} abnormal
+            {patient.investigations.length} {tr('labstab.resultsCount', 'results')} · {patient.investigations.filter(l => l.abnormal).length} {tr('labstab.abnormalCount', 'abnormal')}
           </Text>
         </View>
         <Button size="sm" variant="outline" icon={tab === 'labs' ? 'camera' : 'plus'} loading={uploadBusy} onPress={onUploadPress}>
-          {tab === 'labs' ? 'Upload' : tab === 'imaging' ? 'Add study' : 'Add'}
+          {tab === 'labs' ? tr('labstab.upload', 'Upload') : tab === 'imaging' ? tr('labstab.addStudy', 'Add study') : tr('btn.add', 'Add')}
         </Button>
       </View>
 
@@ -228,14 +230,14 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
         value={tab}
         onChange={(v) => setTab(v as any)}
         items={[
-          { value: 'labs', label: 'Labs' },
-          { value: 'imaging', label: 'Imaging' },
-          { value: 'cardio', label: 'Cardiology' },
+          { value: 'labs', label: tr('tab.labs', 'Labs') },
+          { value: 'imaging', label: tr('labstab.imaging', 'Imaging') },
+          { value: 'cardio', label: tr('labstab.cardiology', 'Cardiology') },
         ]}
       />
 
       {filtered.length === 0
-        ? <Card><Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>No investigations found.</Text></Card>
+        ? <Card><Text style={{ textAlign: 'center', fontSize: 13, color: t.ink3, paddingVertical: 16 }}>{tr('labstab.none', 'No investigations found.')}</Text></Card>
         : <View style={{ gap: 8 }}>
             {filtered.map(l => (
               <Card key={l.id} onPress={() => setOpenInv(l)} style={{
@@ -253,14 +255,14 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
                   </View>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink }} numberOfLines={1}>{l.title}</Text>
-                    <Text style={{ fontSize: 11, color: t.ink3 }}>{fmtDate(l.t)} · {fmtTime(l.t)} · {fmtAgo(l.t)} ago</Text>
+                    <Text style={{ fontSize: 11, color: t.ink3 }}>{fmtDate(l.t)} · {fmtTime(l.t)} · {ago(l.t)}</Text>
                   </View>
                   {l.imageUrl && (
                     <View style={{ width: 22, height: 22, borderRadius: 6, alignItems: 'center', justifyContent: 'center', backgroundColor: t.surface3 }}>
                       <Icon name="fileText" size={12} color={t.ink3} />
                     </View>
                   )}
-                  {l.abnormal && <Pill tone="crit">Abnormal</Pill>}
+                  {l.abnormal && <Pill tone="crit">{tr('labstab.abnormal', 'Abnormal')}</Pill>}
                 </View>
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
                   {l.params.slice(0, 6).map(([k, v, abn], i) => (
@@ -291,7 +293,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
           <View style={{ gap: 10 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Pill tone="muted">{openInv.type}</Pill>
-              {openInv.abnormal && <Pill tone="crit">Abnormal</Pill>}
+              {openInv.abnormal && <Pill tone="crit">{tr('labstab.abnormal', 'Abnormal')}</Pill>}
               <Text style={{ fontSize: 11, color: t.ink3, marginLeft: 'auto' }}>{fmtDate(openInv.t)} · {fmtTime(openInv.t)}</Text>
             </View>
 
@@ -302,7 +304,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
                 fullWidth
                 onPress={() => openAttachment(openInv)}
               >
-                {openInv.imageUrl.toLowerCase().endsWith('.pdf') ? 'View attached PDF' : 'View attached image'}
+                {openInv.imageUrl.toLowerCase().endsWith('.pdf') ? tr('labstab.viewPdf', 'View attached PDF') : tr('labstab.viewImage', 'View attached image')}
               </Button>
             )}
 
@@ -329,10 +331,10 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
 
             {trendParam && (
               <Card>
-                <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink, marginBottom: 2 }}>{trendParam} · trend</Text>
-                <Text style={{ fontSize: 11, color: t.ink3, marginBottom: 8 }}>{trendSeries.length} result{trendSeries.length === 1 ? '' : 's'} over time</Text>
+                <Text style={{ fontSize: 13, fontWeight: '600', color: t.ink, marginBottom: 2 }}>{trendParam} · {tr('labstab.trend', 'trend')}</Text>
+                <Text style={{ fontSize: 11, color: t.ink3, marginBottom: 8 }}>{trendSeries.length} {trendSeries.length === 1 ? tr('labstab.resultOverTime', 'result over time') : tr('labstab.resultsOverTime', 'results over time')}</Text>
                 {trendSeries.length < 2
-                  ? <Text style={{ fontSize: 12, color: t.ink3, paddingVertical: 12, textAlign: 'center' }}>Not enough data points to chart.</Text>
+                  ? <Text style={{ fontSize: 12, color: t.ink3, paddingVertical: 12, textAlign: 'center' }}>{tr('labstab.notEnough', 'Not enough data points to chart.')}</Text>
                   : <>
                       <LineChart series={[{ values: trendSeries.map(p => p.value), color: t.accent }]} />
                       <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
@@ -345,7 +347,7 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
             )}
             {openInv.impression && (
               <Card style={{ backgroundColor: t.surface2 }}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>Impression / Notes</Text>
+                <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 1, marginBottom: 4 }}>{tr('labstab.impression', 'Impression / Notes')}</Text>
                 <Text style={{ fontSize: 13, color: t.ink2 }}>{openInv.impression}</Text>
               </Card>
             )}
@@ -354,42 +356,42 @@ export function LabsTab({ patient, userRole }: { patient: Patient; userRole: str
       </Sheet>
 
       {/* Labs upload: pick source */}
-      <Sheet open={showLabPick} onClose={() => !uploadBusy && setShowLabPick(false)} title="Upload lab result"
-        footer={<Button variant="outline" onPress={() => setShowLabPick(false)} disabled={uploadBusy} fullWidth>Cancel</Button>}
+      <Sheet open={showLabPick} onClose={() => !uploadBusy && setShowLabPick(false)} title={tr('labstab.uploadTitle', 'Upload lab result')}
+        footer={<Button variant="outline" onPress={() => setShowLabPick(false)} disabled={uploadBusy} fullWidth>{tr('btn.cancel', 'Cancel')}</Button>}
       >
         <View style={{ gap: 10 }}>
           <Text style={{ fontSize: 12, color: t.ink3 }}>
-            Take or pick a clear photo of the lab report. AI extracts test name, values, and reference ranges, and attaches the image.
+            {tr('labstab.uploadHint', 'Take or pick a clear photo of the lab report. AI extracts test name, values, and reference ranges, and attaches the image.')}
           </Text>
           <View style={{ flexDirection: 'row', gap: 10 }}>
-            <Button variant="primary" icon="camera" onPress={() => handleLabUpload('camera')} loading={uploadBusy} disabled={uploadBusy} style={{ flex: 1, paddingVertical: 14 }}>Take photo</Button>
-            <Button variant="outline" icon="fileText" onPress={() => handleLabUpload('gallery')} loading={uploadBusy} disabled={uploadBusy} style={{ flex: 1, paddingVertical: 14 }}>From gallery</Button>
+            <Button variant="primary" icon="camera" onPress={() => handleLabUpload('camera')} loading={uploadBusy} disabled={uploadBusy} style={{ flex: 1, paddingVertical: 14 }}>{tr('labstab.takePhoto', 'Take photo')}</Button>
+            <Button variant="outline" icon="fileText" onPress={() => handleLabUpload('gallery')} loading={uploadBusy} disabled={uploadBusy} style={{ flex: 1, paddingVertical: 14 }}>{tr('labstab.fromGallery', 'From gallery')}</Button>
           </View>
-          {uploadBusy && <Text style={{ fontSize: 11, color: t.ink3, textAlign: 'center' }}>Uploading and analyzing — this can take ~10 seconds.</Text>}
+          {uploadBusy && <Text style={{ fontSize: 11, color: t.ink3, textAlign: 'center' }}>{tr('labstab.analyzingHint', 'Uploading and analyzing — this can take ~10 seconds.')}</Text>}
         </View>
       </Sheet>
 
       {/* Imaging / Cardiology: manual upload with notes */}
       <Sheet open={showManual} onClose={() => !uploadBusy && setShowManual(false)}
-        title={tab === 'cardio' ? 'Add cardiology study' : 'Add imaging study'}
+        title={tab === 'cardio' ? tr('labstab.addCardio', 'Add cardiology study') : tr('labstab.addImaging', 'Add imaging study')}
         footer={<>
-          <Button variant="outline" onPress={() => setShowManual(false)} disabled={uploadBusy}>Cancel</Button>
-          <Button variant="primary" icon="check" onPress={handleManualSave} loading={uploadBusy} disabled={uploadBusy}>Save</Button>
+          <Button variant="outline" onPress={() => setShowManual(false)} disabled={uploadBusy}>{tr('btn.cancel', 'Cancel')}</Button>
+          <Button variant="primary" icon="check" onPress={handleManualSave} loading={uploadBusy} disabled={uploadBusy}>{tr('btn.save', 'Save')}</Button>
         </>}
       >
         <View style={{ gap: 12 }}>
-          <Field label="Study / Title" placeholder="e.g. CT Head, Chest X-Ray" value={manualTitle} onChangeText={setManualTitle} />
-          <Field label="Notes / Findings" placeholder="Impression or findings" multiline numberOfLines={3} style={{ minHeight: 72, textAlignVertical: 'top' }} value={manualNotes} onChangeText={setManualNotes} />
+          <Field label={tr('labstab.studyTitle', 'Study / Title')} placeholder={tr('labstab.studyTitlePh', 'e.g. CT Head, Chest X-Ray')} value={manualTitle} onChangeText={setManualTitle} />
+          <Field label={tr('labstab.findings', 'Notes / Findings')} placeholder={tr('labstab.findingsPh', 'Impression or findings')} multiline numberOfLines={3} style={{ minHeight: 72, textAlignVertical: 'top' }} value={manualNotes} onChangeText={setManualNotes} />
           <View>
-            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>Image (optional)</Text>
+            <Text style={{ fontSize: 11, fontWeight: '700', color: t.ink3, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 }}>{tr('labstab.imageOptional', 'Image (optional)')}</Text>
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <Button variant="outline" icon="camera" onPress={() => handleManualPick('camera')} disabled={uploadBusy} style={{ flex: 1 }}>Camera</Button>
-              <Button variant="outline" icon="fileText" onPress={() => handleManualPick('gallery')} disabled={uploadBusy} style={{ flex: 1 }}>Gallery</Button>
+              <Button variant="outline" icon="camera" onPress={() => handleManualPick('camera')} disabled={uploadBusy} style={{ flex: 1 }}>{tr('labstab.camera', 'Camera')}</Button>
+              <Button variant="outline" icon="fileText" onPress={() => handleManualPick('gallery')} disabled={uploadBusy} style={{ flex: 1 }}>{tr('labstab.gallery', 'Gallery')}</Button>
             </View>
             {manualAsset && (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
                 <Icon name="check_circle" size={14} color={t.okFg} />
-                <Text style={{ fontSize: 12, color: t.ink2 }} numberOfLines={1}>{manualAsset.fileName || 'Image selected'}</Text>
+                <Text style={{ fontSize: 12, color: t.ink2 }} numberOfLines={1}>{manualAsset.fileName || tr('labstab.imageSelected', 'Image selected')}</Text>
               </View>
             )}
           </View>

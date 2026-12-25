@@ -11,6 +11,8 @@ import { Avatar } from '../components/Avatar';
 import { Pill } from '../components/Pill';
 import { Field } from '../components/Field';
 import { getBaseUrl, setBaseUrl } from '../api/config';
+import { APP_VERSION } from '../appInfo';
+import { useT } from '../i18n';
 
 export function TweaksScreen() {
   const t = useTokens();
@@ -19,6 +21,8 @@ export function TweaksScreen() {
   const alarmsOn = ICU.alarmsOn;
   const dataMode = ICU.mode;
   const [url, setUrl] = useState(getBaseUrl());
+  const { t: tr } = useT();
+  const [sending, setSending] = useState(false);
 
   return (
     <View style={[styles.frame, { backgroundColor: t.bg }]}>
@@ -173,6 +177,26 @@ export function TweaksScreen() {
           <Button variant="outline" style={{ marginTop: 12 }} onPress={() => ICU.toggleAlarms()}>
             {alarmsOn ? 'Disable alarms' : 'Enable alarms'}
           </Button>
+        </Card>
+
+        <SectionTitle>{tr('about.title')}</SectionTitle>
+        <Card>
+          <Text style={{ fontSize: 13, color: t.ink2 }}>ICU Manager · {tr('about.version')} {APP_VERSION}</Text>
+          {dataMode === 'live' ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10, gap: 10 }}>
+              <Text style={{ fontSize: 12, color: t.ink3, flex: 1 }}>
+                {ICU.pendingWrites > 0
+                  ? `${ICU.pendingWrites} ${ICU.pendingWrites === 1 ? tr('offline.entryWaiting') : tr('offline.entriesWaiting')}`
+                  : tr('offline.nothingWaiting')}
+              </Text>
+              {ICU.pendingWrites > 0 ? (
+                <Button size="xs" variant="outline" loading={sending} disabled={sending}
+                  onPress={async () => { setSending(true); try { await ICU.flushQueue(); } finally { setSending(false); } }}>
+                  {tr('offline.sendNow')}
+                </Button>
+              ) : null}
+            </View>
+          ) : null}
         </Card>
 
         <View style={{ height: 12 }} />
