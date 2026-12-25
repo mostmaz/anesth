@@ -195,7 +195,8 @@ router.post('/administer', async (req, res) => {
             // 2. IV drugs: the dilution volume entered at administration is a fluid intake,
             // so record it as an I/O Input. Infusion-route drugs are excluded — their intake
             // is derived from the ml/hr rates charted in the vitals records instead (so they
-            // don't double-count).
+            // don't double-count). It is timed when the drug was given, like the dose itself,
+            // so a late-charted dose counts in the shift it was actually given in.
             if (med && med.route === 'IV' && dilutionValue && dilutionValue > 0) {
                 await prisma.intakeOutput.create({
                     data: {
@@ -205,7 +206,7 @@ router.post('/administer', async (req, res) => {
                         category: `IV · ${med.name}`,
                         amount: dilutionValue,
                         notes: `Dilution volume from MAR administration${dose ? ` (${dose})` : ''}`,
-                        timestamp: new Date(),
+                        timestamp: actualTime,
                         status: 'APPROVED'
                     } as any
                 });
