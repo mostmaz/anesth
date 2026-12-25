@@ -27,6 +27,7 @@ import scoresRoutes from './scores.routes';
 import signoffRoutes from './signoff.routes';
 import auditRoutes from './audit.routes';
 import clientErrorRoutes from './clientError.routes';
+import settingsRoutes from './settings.routes';
 import { requireAuth } from '../middleware/auth';
 import { auditTrail } from '../middleware/audit';
 import { idempotency } from '../middleware/idempotency';
@@ -68,5 +69,6 @@ router.use('/scores', scoresRoutes);
 router.use('/mar-signoff', signoffRoutes);
 router.use('/audit', auditRoutes);
 router.use('/client-errors', clientErrorRoutes);
+router.use('/settings', settingsRoutes);
 
 export default router;

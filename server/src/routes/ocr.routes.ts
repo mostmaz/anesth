@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { ocrService } from '../services/ocrService';
 import path from 'path';
+import { getAppSettings } from '../services/appSettings';
 
 const router = Router();
 
@@ -10,6 +11,11 @@ router.post('/analyze', async (req, res) => {
 
         if (!filePath) {
             return res.status(400).json({ error: 'File path is required' });
+        }
+
+        // Monitor-photo scanning can be switched off in Admin → Settings.
+        if (mode === 'VITALS' && !(await getAppSettings()).scanMonitorEnabled) {
+            return res.status(403).json({ error: 'Scan monitor is turned off in Admin settings', code: 'SCAN_MONITOR_OFF' });
         }
 
         // Compute absolute path based on where we save uploads

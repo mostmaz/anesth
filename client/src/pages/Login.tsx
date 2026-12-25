@@ -16,12 +16,14 @@ export default function Login() {
   const [isLoading, setIsLoading] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState('');
 
-  const submit = async (uname: string, pwd: string) => {
+  const submit = async (uname: string, pwd: string, devQuick = false) => {
     setIsLoading(true);
     setErrorMsg('');
     try {
       const res = await authApi.login(uname.trim(), pwd.trim());
-      login(res.token, res.user, res.fileToken ?? null, !!res.mustChangePassword);
+      // Dev quick sign-in uses the shared dev password on purpose; asking to
+      // change it would break the buttons for the next sign-in.
+      login(res.token, res.user, res.fileToken ?? null, devQuick ? false : !!res.mustChangePassword);
       toast.success(`${t('login.welcomeBack', 'Welcome back,')} ${res.user.name}`);
       navigate('/dashboard');
     } catch (e: any) {
@@ -43,7 +45,7 @@ export default function Login() {
   const quickLogin = (role: 'NURSE' | 'RESIDENT' | 'SENIOR') => {
     const uname = role.toLowerCase();
     setUsername(uname);
-    submit(uname, 'password');
+    submit(uname, 'password', import.meta.env.DEV);
   };
 
   return (

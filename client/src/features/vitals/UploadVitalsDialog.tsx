@@ -14,6 +14,7 @@ import { useAuthStore } from '@/stores/authStore';
 import { Loader2, Upload, ScanLine } from 'lucide-react';
 import { toast } from 'sonner';
 import { uploadApi } from '@/api/uploadApi';
+import { useLang } from '@/i18n';
 
 interface UploadVitalsDialogProps {
     onVitalsExtracted: (data: { hr?: string; bpSys?: string; bpDia?: string; spo2?: string; temp?: string; rr?: string; imageUrl?: string }) => void;
@@ -25,6 +26,7 @@ export function UploadVitalsDialog({ onVitalsExtracted }: UploadVitalsDialogProp
     const [processingStatus, setProcessingStatus] = useState<string>('');
     const { user } = useAuthStore();
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
+    const { t } = useLang();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -107,18 +109,18 @@ export function UploadVitalsDialog({ onVitalsExtracted }: UploadVitalsDialogProp
             <DialogTrigger asChild>
                 <Button variant="outline" size="sm" type="button" className="gap-2 border-primary/50 text-primary hover:bg-primary/5">
                     <ScanLine className="h-4 w-4" />
-                    Scan Monitor
+                    {t('settings.scanMonitor', 'Scan monitor')}
                 </Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[425px]">
                 <DialogHeader>
-                    <DialogTitle>Scan Patient Monitor</DialogTitle>
+                    <DialogTitle>{t('vitals.scanTitle', 'Scan patient monitor')}</DialogTitle>
                 </DialogHeader>
 
                 <form onSubmit={handleSubmit} className="space-y-4 py-4">
                     <div className="space-y-4 border p-4 rounded-md bg-slate-50">
                         <div className="space-y-2">
-                            <Label htmlFor="vitals-file">Select Monitor Photo</Label>
+                            <Label htmlFor="vitals-file">{t('vitals.scanPhoto', 'Select monitor photo')}</Label>
                             <Input
                                 id="vitals-file"
                                 type="file"

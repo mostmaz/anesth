@@ -670,3 +670,11 @@ model ClientError {
 
   @@index([createdAt])
 }
+
+// Unit-wide switches set by a senior in Admin → Settings (one row per setting).
+model AppSetting {
+  key         String   @id
+  value       Json
+  updatedAt   DateTime @default(now()) @updatedAt
+  updatedById String?
+}

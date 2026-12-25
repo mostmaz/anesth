@@ -14,6 +14,7 @@ import { useAuthStore } from '../../stores/authStore';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Printer, Image as ImageIcon, ExternalLink } from 'lucide-react';
 import { UploadVitalsDialog } from './UploadVitalsDialog';
+import { useAppSettings } from '../../api/settingsApi';
 import { fileUrl } from '../../api/client';
 import { vitalsProblems, PAIN_SCALES } from '../../shared/ranges';
 import { GCS_EYE, GCS_MOTOR, GCS_VERBAL, RASS_LEVELS, gcsLabel, rassLabel } from '../../shared/scores';
@@ -38,6 +39,8 @@ export default function VitalsTab({ patientId: propPatientId }: VitalsTabProps) 
     const navigate = useNavigate();
     const patientId = propPatientId || paramPatientId;
     const { user } = useAuthStore();
+    // "Scan monitor" can be switched off in Admin → Settings.
+    const { settings: appSettings } = useAppSettings();
     const [vitals, setVitals] = useState<VitalSign[]>([]);
     const [meds, setMeds] = useState<Medication[]>([]);
     const [drugRates, setDrugRates] = useState<Record<string, string>>({});
@@ -305,7 +308,7 @@ export default function VitalsTab({ patientId: propPatientId }: VitalsTabProps) 
                 <Card className="lg:col-span-1 h-fit">
                     <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
                         <CardTitle>Add New Vitals</CardTitle>
-                        <UploadVitalsDialog
+                        {appSettings?.scanMonitorEnabled && <UploadVitalsDialog
                             onVitalsExtracted={(data) => {
                                 setNewEntry(prev => ({
                                     ...prev,
@@ -318,7 +321,7 @@ export default function VitalsTab({ patientId: propPatientId }: VitalsTabProps) 
                                     imageUrl: data.imageUrl || prev.imageUrl,
                                 }));
                             }}
-                        />
+                        />}
                     </CardHeader>
                     <CardContent>
                         <form onSubmit={handleAddVitals} className="space-y-4">

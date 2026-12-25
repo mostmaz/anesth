@@ -484,7 +484,7 @@ export default function Dashboard() {
                   fontSize: 22, background: `color-mix(in oklab, var(--surface) 78%, ${s.tint})`,
                 }}>{s.emoji}</span>
                 <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--ink)' }}>{s.label}</span>
-                <span style={{ fontSize: 11, color: 'var(--ink-3)' }}>{s.sub}</span>
+                <span dir="ltr" style={{ fontSize: 11, color: 'var(--ink-3)' }}>{s.sub}</span>
               </button>
             ))}
           </div>

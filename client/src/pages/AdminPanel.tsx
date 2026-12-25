@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../components/ui/card';
-import { Users, Pill, UserPlus, ScrollText } from 'lucide-react';
+import { Users, Pill, UserPlus, ScrollText, Settings } from 'lucide-react';
 
 import UserManagementTab from '../features/admin/UserManagementTab';
 import DrugCatalogTab from '../features/admin/DrugCatalogTab';
 import NurseAssignmentTab from '../features/admin/NurseAssignmentTab';
 import AuditLogTab from '../features/admin/AuditLogTab';
+import SettingsTab from '../features/admin/SettingsTab';
 import { useAuthStore } from '../stores/authStore';
 import { useLang } from '../i18n';
 
@@ -37,6 +38,11 @@ export default function AdminPanel() {
                     {isSenior && (
                         <TabsTrigger value="audit" className="gap-2">
                             <ScrollText className="w-4 h-4" /> {t('admin.audit', 'Audit Log')}
+                        </TabsTrigger>
+                    )}
+                    {isSenior && (
+                        <TabsTrigger value="settings" className="gap-2">
+                            <Settings className="w-4 h-4" /> {t('admin.settings', 'Settings')}
                         </TabsTrigger>
                     )}
                 </TabsList>
@@ -86,6 +92,20 @@ export default function AdminPanel() {
                             </CardHeader>
                             <CardContent>
                                 <AuditLogTab />
+                            </CardContent>
+                        </Card>
+                    </TabsContent>
+                )}
+
+                {isSenior && (
+                    <TabsContent value="settings" className="space-y-4">
+                        <Card>
+                            <CardHeader>
+                                <CardTitle>{t('admin.settings', 'Settings')}</CardTitle>
+                                <CardDescription>{t('admin.settingsDesc', 'Turn features on or off for the whole unit.')}</CardDescription>
+                            </CardHeader>
+                            <CardContent>
+                                <SettingsTab />
                             </CardContent>
                         </Card>
                     </TabsContent>
