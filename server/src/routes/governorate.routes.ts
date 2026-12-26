@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import prisma from '../prisma';
+import { requireRole } from '../middleware/auth';
 
 const router = Router();
 
@@ -17,7 +18,7 @@ router.get('/', async (req, res) => {
 });
 
 // POST new governorate
-router.post('/', async (req, res) => {
+router.post('/', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { name } = req.body;
         if (!name) {
@@ -33,7 +34,7 @@ router.post('/', async (req, res) => {
 });
 
 // PUT update governorate
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { id } = req.params;
         const { name } = req.body;
@@ -48,7 +49,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // DELETE governorate
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', requireRole('SENIOR'), async (req, res) => {
     try {
         const { id } = req.params;
         await prisma.governorate.delete({

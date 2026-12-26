@@ -132,7 +132,8 @@ export default function DischargeSummary() {
                 <div className="w-64 border-b border-black h-8"></div>
             </div>
 
-            <div className="mt-8 flex justify-end print:hidden">
+            {/* Discharging is a doctor's decision: nurses don't get the button. */}
+            {user?.role !== 'NURSE' && <div className="mt-8 flex justify-end print:hidden">
                 <Button
                     variant="destructive"
                     size="lg"
@@ -162,7 +163,7 @@ export default function DischargeSummary() {
                 >
                     Confirm Discharge & Close File
                 </Button>
-            </div>
+            </div>}
         </div>
     );
 }

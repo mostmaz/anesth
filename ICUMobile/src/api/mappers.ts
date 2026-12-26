@@ -305,6 +305,9 @@ export function realNoteToDesign(n: RealNote): ClinicalNote {
     t: new Date(n.createdAt),
     content: n.content || '',
     kind: n.data && typeof n.data === 'object' ? (n.data as any).kind : undefined,
+    images: n.data && typeof n.data === 'object' && Array.isArray((n.data as any).images)
+      ? ((n.data as any).images as unknown[]).filter((x): x is string => typeof x === 'string')
+      : undefined,
   };
 }
 

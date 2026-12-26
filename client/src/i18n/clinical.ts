@@ -4,6 +4,17 @@
 // Arabic and keeps the tab names in one place.
 
 export const clinicalEn: Record<string, string> = {
+    'basics.weight': 'Weight (kg)',
+    'basics.height': 'Height (cm)',
+    'basics.allergies': 'Allergies',
+    'basics.allergiesPlaceholder': 'Type and press Enter or comma to add…',
+    'basics.nkda': 'No known allergies',
+    'basics.nkdaShort': 'No known allergies',
+    'basics.allergyLabel': 'Allergy',
+    'basics.allergiesUnknown': 'Allergies not recorded',
+    'basics.edit': 'Edit patient details',
+    'basics.title': 'Weight, height & allergies',
+    'basics.saved': 'Weight, height and allergies saved',
     'tab.lines': 'Lines',
     'tab.scores': 'Scores',
     'btn.remove': 'Remove',
@@ -38,6 +49,8 @@ export const clinicalAr: Record<string, string> = {
     'basics.allergyLabel': 'حساسية',
     'basics.allergiesUnknown': 'الحساسية غير مسجلة',
     'basics.edit': 'تعديل بيانات المريض',
+    'basics.title': 'الوزن والطول والحساسية',
+    'basics.saved': 'تم حفظ الوزن والطول والحساسية',
 
     // Prescribing
     'rx.allergyWarning': 'تحذير حساسية',
@@ -106,7 +119,7 @@ export const clinicalAr: Record<string, string> = {
     'io.thisShift': 'هذه المناوبة',
     'io.previousShift': 'المناوبة السابقة',
     'io.last24h': 'آخر 24 ساعة',
-    'io.chartDay': 'يوم المخطط (08:00–08:00)',
+    'io.chartDay': 'يوم المخطط (07:00–07:00)',
     'io.wholeStay': 'كامل الإقامة',
     'io.since': 'منذ',
     'io.urine': 'البول',

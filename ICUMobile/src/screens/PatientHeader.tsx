@@ -22,13 +22,28 @@ interface Props {
 export function PatientHeader({ patient, onBack }: Props) {
   const t = useTokens();
   const ICU = useICU();
-  const [showCheckin, setShowCheckin] = useState(false);
   const [showDischarge, setShowDischarge] = useState(false);
   const [dischargeBusy, setDischargeBusy] = useState(false);
-  const [airway, setAirway] = useState(true);
-  const [breathing, setBreathing] = useState(true);
-  const [circulation, setCirculation] = useState(true);
+  const [checkOutBusy, setCheckOutBusy] = useState(false);
   const { t: tr } = useT();
+  // The nurse checked in to this patient (by completing the receiving checklist).
+  const myCheckIn = ICU.user?.role === 'NURSE' && patient.assignedNurseId === ICU.user?.id;
+
+  const onCheckOut = async () => {
+    setCheckOutBusy(true);
+    try {
+      if (ICU.mode === 'live') {
+        if (!(await ICU.unassignPatientLive(patient.id))) return;
+      } else {
+        patient.assignedNurseId = null;
+        ICU.bump();
+      }
+      ICU.pushToast({ tone: 'ok', msg: tr('hdr.checkedOut', 'Checked out of this patient') });
+      onBack();
+    } finally {
+      setCheckOutBusy(false);
+    }
+  };
 
   // Edit weight / height / allergies
   const [showBasics, setShowBasics] = useState(false);
@@ -118,12 +133,17 @@ export function PatientHeader({ patient, onBack }: Props) {
         <Pressable hitSlop={6} style={styles.iconBtn}>
           <Icon name="printer" size={16} color={t.ink2} />
         </Pressable>
-        <Button size="sm" variant="success" icon="stetho" onPress={() => setShowCheckin(true)}>
-          {tr('hdr.checkIn', 'Check-in')}
-        </Button>
-        <Button size="sm" variant="outline" icon="logout" onPress={() => setShowDischarge(true)}>
-          {tr('hdr.discharge', 'Discharge')}
-        </Button>
+        {myCheckIn && (
+          <Button size="sm" variant="danger" icon="logout" onPress={onCheckOut} loading={checkOutBusy} disabled={checkOutBusy}>
+            {tr('hdr.checkOut', 'Check out')}
+          </Button>
+        )}
+        {/* Discharging is a doctor's decision: nurses don't get the button. */}
+        {ICU.user?.role !== 'NURSE' && (
+          <Button size="sm" variant="outline" icon="logout" onPress={() => setShowDischarge(true)}>
+            {tr('hdr.discharge', 'Discharge')}
+          </Button>
+        )}
       </View>
 
       {/* Status pills + day counter */}
@@ -202,33 +222,6 @@ export function PatientHeader({ patient, onBack }: Props) {
             </Checkbox>
           </View>
           <Text style={{ fontSize: 11, color: t.ink3 }}>{tr('basics.hint')}</Text>
-        </View>
-      </Sheet>
-
-      <Sheet
-        open={showCheckin}
-        onClose={() => setShowCheckin(false)}
-        title={tr('hdr.bedsideCheckIn', 'Bedside check-in')}
-        footer={<>
-          <Button variant="outline" onPress={() => setShowCheckin(false)}>{tr('btn.cancel', 'Cancel')}</Button>
-          <Button variant="success" icon="check" onPress={() => {
-            setShowCheckin(false);
-            ICU.pushToast({ tone: 'ok', msg: tr('hdr.checkInRecorded', 'Check-in recorded') });
-          }}>{tr('btn.confirm', 'Confirm')}</Button>
-        </>}
-      >
-        <View style={{ gap: 10 }}>
-          <Text style={{ fontSize: 12, color: t.ink3 }}>{tr('hdr.abcHint', 'Quick ABC bedside assessment.')}</Text>
-          <View style={[styles.checkRow, { backgroundColor: t.surface, borderColor: t.line }]}>
-            <Checkbox checked={airway} onChange={setAirway}>{tr('hdr.airway', 'Airway safe / patent')}</Checkbox>
-          </View>
-          <View style={[styles.checkRow, { backgroundColor: t.surface, borderColor: t.line }]}>
-            <Checkbox checked={breathing} onChange={setBreathing}>{tr('hdr.breathing', 'Breathing / Vent OK')}</Checkbox>
-          </View>
-          <View style={[styles.checkRow, { backgroundColor: t.surface, borderColor: t.line }]}>
-            <Checkbox checked={circulation} onChange={setCirculation}>{tr('hdr.circulation', 'Circulation / Hemodynamics')}</Checkbox>
-          </View>
-          <Field label={tr('hdr.quickNote', 'Quick note')} placeholder={tr('hdr.optionalNote', 'Optional note…')} multiline numberOfLines={3} style={{ minHeight: 60, textAlignVertical: 'top' }} />
         </View>
       </Sheet>
 

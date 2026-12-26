@@ -14,3 +14,4 @@ export * from './ranges';
 export * from './scores';
 export * from './allergy';
 export * from './lines';
+export * from './photos';

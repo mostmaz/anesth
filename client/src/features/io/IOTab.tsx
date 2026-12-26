@@ -22,6 +22,7 @@ import { useNavigate } from 'react-router-dom';
 import type { Patient } from '../../types';
 import { FluidBalanceSummary } from './FluidBalanceSummary';
 import { IO_AMOUNT_LIMIT, limitProblem } from '../../shared/ranges';
+import { shiftWindowAt } from '../../shared/time';
 
 interface IOTabProps {
     patientId: string;
@@ -65,23 +66,8 @@ export default function IOTab({ patientId, patient }: IOTabProps) {
         let end = new Date();
 
         if (printRange === 'SHIFT') {
-            const now = new Date();
-            // Simple 12h shift logic: Day (8am-8pm) / Night (8pm-8am)
-            if (now.getHours() >= 8 && now.getHours() < 20) {
-                start = new Date(now);
-                start.setHours(8, 0, 0, 0);
-                end = new Date(now);
-                end.setHours(20, 0, 0, 0);
-            } else {
-                start = new Date(now);
-                if (now.getHours() < 8) {
-                    start.setDate(start.getDate() - 1);
-                }
-                start.setHours(20, 0, 0, 0);
-                end = new Date(start);
-                end.setDate(end.getDate() + 1);
-                end.setHours(8, 0, 0, 0);
-            }
+            // The current shift (Day 07:00–19:00 / Night 19:00–07:00).
+            ({ start, end } = shiftWindowAt(new Date()));
         } else {
             if (!customStart || !customEnd) {
                 toast.error("Please select start and end times");

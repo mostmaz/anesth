@@ -1,6 +1,7 @@
 
 import { Router } from 'express';
 import prisma from '../prisma';
+import { cleanNotePhotos, NOTE_MAX_PHOTOS, NOTE_TYPES_WITH_PHOTOS } from '../shared/photos';
 import { notifyPatient, recipientsFor } from '../services/pushService';
 import { broadcastNotification } from './notifications.routes';
 
@@ -61,6 +62,23 @@ router.post('/', async (req, res) => {
         if (!NOTE_TYPES.includes(type)) {
             return res.status(400).json({ error: 'Unknown note type' });
         }
+        // The discharge summary is a doctor's document.
+        if (type === 'DISCHARGE' && req.user!.role === 'NURSE') {
+            return res.status(403).json({ error: 'Only a doctor can write the discharge summary' });
+        }
+
+        // Photos (admission notes): links to our own uploads only.
+        const noteData = data && typeof data === 'object' && !Array.isArray(data) ? { ...data } : {};
+        if (noteData.images !== undefined) {
+            const images = cleanNotePhotos(noteData.images);
+            if (images === null) {
+                return res.status(400).json({ error: `Up to ${NOTE_MAX_PHOTOS} photos, uploaded to this system` });
+            }
+            if (images.length && !NOTE_TYPES_WITH_PHOTOS.includes(type)) {
+                return res.status(400).json({ error: 'Photos can be added to admission notes only' });
+            }
+            noteData.images = images;
+        }
 
         const note = await prisma.clinicalNote.create({
             data: {
@@ -69,7 +87,7 @@ router.post('/', async (req, res) => {
                 type,
                 title,
                 content,
-                data: data || {}
+                data: noteData
             },
             include: {
                 author: { select: { name: true, role: true } }

@@ -7,7 +7,7 @@ import { useLang } from '../i18n';
 import { useShiftStore } from '../stores/shiftStore';
 import { Patient } from '../types';
 import { ordersApi, ClinicalOrder } from '../api/ordersApi';
-import { assignmentApi, Assignment } from '../api/assignmentApi';
+import { assignmentApi } from '../api/assignmentApi';
 import {
   Card, CardHead, Pill, StatusBadge, SectionTitle, Icon,
   Avatar, initialsFromName, colorFromId, Sheet, Sparkline,
@@ -23,7 +23,6 @@ export default function Dashboard() {
   const { activeShift, startShift, endShift } = useShiftStore();
   const [patients, setPatients] = useState<Patient[]>([]);
   const [assignments, setAssignments] = useState<any[]>([]);
-  const [pendingAssignments, setPendingAssignments] = useState<Assignment[]>([]);
   const [activeOrders, setActiveOrders] = useState<ClinicalOrder[]>([]);
   const [dueReminders, setDueReminders] = useState<ClinicalOrder[]>([]);
   // Scheduled doses that are overdue right now, per patient.
@@ -39,14 +38,12 @@ export default function Dashboard() {
       // Always fetch ALL active patients — nurses need to see who's available
       // to sign in to (filtering by userId returns only patients already assigned
       // to them, hiding everyone else).
-      const [pts, active, pending] = await Promise.all([
+      const [pts, active] = await Promise.all([
         apiClient.get<Patient[]>('/patients'),
         ordersApi.getActiveOrders().catch(() => []),
-        assignmentApi.getPending().catch(() => []),
       ]);
       setPatients(pts || []);
       setActiveOrders((active || []).filter((o: any) => o.type !== 'PROCEDURE'));
-      setPendingAssignments(pending);
       const aa = await assignmentApi.getActive().catch(() => []);
       setAssignments(aa);
     } catch (e) {
@@ -102,15 +99,6 @@ export default function Dashboard() {
     }
   };
 
-  const approveOrder = async (o: ClinicalOrder) => {
-    try {
-      await ordersApi.updateStatus(o.id, 'APPROVED', user!.id);
-      toast.success(t('orders.approved', 'Order approved'));
-      fetchAll();
-    } catch (e: any) {
-      toast.error(e?.message || t('common.failed', 'Failed'));
-    }
-  };
   const completeOrder = async (o: ClinicalOrder) => {
     try {
       await ordersApi.updateStatus(o.id, 'COMPLETED', user!.id);
@@ -347,61 +335,11 @@ export default function Dashboard() {
                       </div>
                       <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>{o.patient?.name || t('common.patient', 'Patient')}</div>
                     </div>
-                    {o.status === 'PENDING' && user?.role === 'SENIOR' && (
-                      <button type="button" onClick={(e) => { e.stopPropagation(); approveOrder(o); }} className="icu-btn icu-btn-success icu-btn-xs">
-                        <Icon name="check" size={12} />
-                      </button>
-                    )}
-                    {o.status === 'APPROVED' && (
+                    {(o.status === 'APPROVED' || o.status === 'PENDING') && (
                       <button type="button" onClick={(e) => { e.stopPropagation(); completeOrder(o); }} className="icu-btn icu-btn-outline icu-btn-xs">
                         {t('btn.complete', 'Complete')}
                       </button>
                     )}
-                  </div>
-                ))}
-              </div>
-            </Card>
-          )}
-
-          {pendingAssignments.length > 0 && (
-            <Card>
-              <CardHead title={t('dash.pendingAssignments', 'Pending assignments')} subtitle={`${pendingAssignments.length} ${pendingAssignments.length === 1 ? t('dash.request', 'request') : t('dash.requests', 'requests')}`} icon="user" iconTone="warn" />
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {pendingAssignments.map((a: any) => (
-                  <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 10, border: '1px solid var(--line)', borderRadius: 10 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, color: 'var(--ink)' }}>
-                        <b>{a.user?.name || t('common.nurse', 'Nurse')}</b> → {a.patient?.name || t('common.patient', 'Patient')}
-                      </div>
-                      <div style={{ fontSize: 11, color: 'var(--ink-3)' }}>MRN {a.patient?.mrn || '—'}</div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await assignmentApi.approve(a.id);
-                          toast.success(t('dash.assignmentApproved', 'Assignment approved'));
-                          fetchAll();
-                        } catch (e: any) { toast.error(e?.message || t('common.failed', 'Failed')); }
-                      }}
-                      className="icu-btn icu-btn-success icu-btn-xs"
-                    >
-                      <Icon name="check" size={12} />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await assignmentApi.reject(a.id);
-                          toast.info(t('dash.rejected', 'Rejected'));
-                          fetchAll();
-                        } catch (e: any) { toast.error(e?.message || t('common.failed', 'Failed')); }
-                      }}
-                      className="icu-btn icu-btn-ghost icu-btn-xs"
-                      style={{ color: 'var(--sig-hr)' }}
-                    >
-                      <Icon name="x" size={12} />
-                    </button>
                   </div>
                 ))}
               </div>
@@ -456,8 +394,8 @@ export default function Dashboard() {
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
             {([
-              { type: 'DAY', label: t('shift.day'), sub: '08:00 – 20:00', emoji: '☀️', tint: '#f59e0b' },
-              { type: 'NIGHT', label: t('shift.night'), sub: '20:00 – 08:00', emoji: '🌙', tint: '#6366f1' },
+              { type: 'DAY', label: t('shift.day'), sub: '07:00 – 19:00', emoji: '☀️', tint: '#f59e0b' },
+              { type: 'NIGHT', label: t('shift.night'), sub: '19:00 – 07:00', emoji: '🌙', tint: '#6366f1' },
             ] as const).map((s) => (
               <button
                 key={s.type}

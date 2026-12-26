@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { notesApi, isRoundNote, ClinicalNote, NoteType } from '../../api/notesApi';
 import { User } from 'lucide-react';
 import CreateNoteDialog from './CreateNoteDialog';
+import { fileUrl } from '../../api/client';
 
 interface NotesTabProps {
     patientId: string;
@@ -97,6 +98,15 @@ export default function NotesTab({ patientId }: NotesTabProps) {
                                 <div className="bg-slate-50 p-4 rounded-md text-sm font-mono whitespace-pre-wrap leading-relaxed border">
                                     {note.content}
                                 </div>
+                                {Array.isArray(note.data?.images) && note.data.images.length > 0 && (
+                                    <div className="flex flex-wrap gap-2 mt-3">
+                                        {note.data.images.map((src: string) => (
+                                            <a key={src} href={fileUrl(src)} target="_blank" rel="noreferrer" title="Open photo">
+                                                <img src={fileUrl(src)} alt="" loading="lazy" className="h-24 w-24 rounded-md border object-cover hover:opacity-90" />
+                                            </a>
+                                        ))}
+                                    </div>
+                                )}
                             </CardContent>
                         </Card>
                     ))

@@ -10,6 +10,9 @@ import { notesApi, NoteType } from '../../api/notesApi';
 import { useAuthStore } from '../../stores/authStore';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
+import { uploadApi } from '../../api/uploadApi';
+import { NOTE_TYPES_WITH_PHOTOS } from '../../shared/photos';
+import { NotePhotosPicker, type PickedPhoto } from './NotePhotosPicker';
 
 interface CreateNoteDialogProps {
     patientId: string;
@@ -34,17 +37,29 @@ export default function CreateNoteDialog({ patientId, onNoteCreated }: CreateNot
     const [type, setType] = useState<NoteType>('PROGRESS');
     const [title, setTitle] = useState('');
     const [content, setContent] = useState(TEMPLATES['PROGRESS']);
+    const [photos, setPhotos] = useState<PickedPhoto[]>([]);
+    const [saving, setSaving] = useState(false);
+    const takesPhotos = NOTE_TYPES_WITH_PHOTOS.includes(type);
+
+    const clearPhotos = () => {
+        photos.forEach(p => URL.revokeObjectURL(p.preview));
+        setPhotos([]);
+    };
 
     useEffect(() => {
         if (open) {
             setContent(TEMPLATES[type] || "");
             setTitle("");
+        } else {
+            clearPhotos();
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [open]);
 
     const handleTypeChange = (v: NoteType) => {
         setType(v);
         setContent(TEMPLATES[v] || "");
+        if (!NOTE_TYPES_WITH_PHOTOS.includes(v)) clearPhotos();
     };
 
     const handleSubmit = async () => {
@@ -54,13 +69,23 @@ export default function CreateNoteDialog({ patientId, onNoteCreated }: CreateNot
             return;
         }
 
+        setSaving(true);
         try {
+            // Photos are already shrunk; the server takes up to 3 files per upload.
+            const images: string[] = [];
+            if (takesPhotos) {
+                for (let i = 0; i < photos.length; i += 3) {
+                    const uploaded = await uploadApi.uploadImages(photos.slice(i, i + 3).map(p => p.file));
+                    images.push(...uploaded.map(u => u.url));
+                }
+            }
             await notesApi.create({
                 patientId,
                 authorId: user.id,
                 type,
                 title,
-                content
+                content,
+                ...(images.length ? { data: { images } } : {}),
             });
             toast.success("Note saved");
             setOpen(false);
@@ -68,8 +93,10 @@ export default function CreateNoteDialog({ patientId, onNoteCreated }: CreateNot
             setTitle('');
             // Reset to default
             setType('PROGRESS');
-        } catch (error) {
-            toast.error("Failed to save note");
+        } catch (error: any) {
+            toast.error(error?.message || "Failed to save note");
+        } finally {
+            setSaving(false);
         }
     };
 
@@ -121,10 +148,17 @@ export default function CreateNoteDialog({ patientId, onNoteCreated }: CreateNot
                             onChange={(e) => setContent(e.target.value)}
                         />
                     </div>
+
+                    {takesPhotos && (
+                        <div className="space-y-2">
+                            <Label>Photos</Label>
+                            <NotePhotosPicker photos={photos} onChange={setPhotos} disabled={saving} />
+                        </div>
+                    )}
                 </div>
                 <DialogFooter>
-                    <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
-                    <Button onClick={handleSubmit}>Save Note</Button>
+                    <Button variant="outline" onClick={() => setOpen(false)} disabled={saving}>Cancel</Button>
+                    <Button onClick={handleSubmit} disabled={saving}>{saving ? 'Saving…' : 'Save Note'}</Button>
                 </DialogFooter>
             </DialogContent>
         </Dialog>

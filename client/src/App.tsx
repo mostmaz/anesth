@@ -31,6 +31,18 @@ function ProtectedRoute({ children }: ProtectedRouteProps) {
   return isAuthenticated ? children : <Navigate to="/login" />;
 }
 
+// Doctors' pages (the discharge summary): a nurse who opens the address goes to the dashboard.
+function DoctorRoute({ children }: ProtectedRouteProps) {
+  const role = useAuthStore(state => state.user?.role);
+  return role && role !== 'NURSE' ? children : <Navigate to="/dashboard" replace />;
+}
+
+// Admin is for seniors only; anyone else who opens its address goes to the dashboard.
+function SeniorRoute({ children }: ProtectedRouteProps) {
+  const role = useAuthStore(state => state.user?.role);
+  return role === 'SENIOR' ? children : <Navigate to="/dashboard" replace />;
+}
+
 const Loading = () => (
   <div style={{ padding: 40, textAlign: 'center', color: '#64748b', fontSize: 14 }}>Loading…</div>
 );
@@ -64,7 +76,9 @@ function Screens() {
             } />
             <Route path="/discharge/:id" element={
               <ShiftGuard>
-                <DischargeSummary />
+                <DoctorRoute>
+                  <DischargeSummary />
+                </DoctorRoute>
               </ShiftGuard>
             } />
             <Route path="/print-vitals/:id" element={
@@ -84,10 +98,12 @@ function Screens() {
             } />
 
             <Route path="/shift" element={<ShiftManager />} />
-            <Route path="/shifts/history" element={<ShiftHistory />} />
+            <Route path="/shifts/history" element={<SeniorRoute><ShiftHistory /></SeniorRoute>} />
             <Route path="/admin" element={
               <ProtectedRoute>
-                <AdminPanel />
+                <SeniorRoute>
+                  <AdminPanel />
+                </SeniorRoute>
               </ProtectedRoute>
             } />
           </Route>

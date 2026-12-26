@@ -146,16 +146,7 @@ export function OrdersTab({ patient, userRole }: { patient: Patient; userRole: s
                 {o.notes ? <Text style={{ fontSize: 11, fontStyle: 'italic', color: t.ink3, marginTop: 4 }}>{o.notes}</Text> : null}
                 {(o.status === 'PENDING' || o.status === 'APPROVED') && (
                   <View style={{ flexDirection: 'row', gap: 6, marginTop: 8 }}>
-                    {o.status === 'PENDING' && userRole === 'SENIOR' && (
-                      <Button size="xs" variant="success" icon="check" onPress={async () => {
-                        if (ICU.mode === 'live') {
-                          await ICU.updateOrderStatusLive(patient.id, o.id, 'APPROVED');
-                        } else {
-                          o.status = 'APPROVED'; ICU.pushToast({ tone: 'ok', msg: tr('orderstab.approved', 'Order approved') }); ICU.bump();
-                        }
-                      }}>{tr('orderstab.approve', 'Approve')}</Button>
-                    )}
-                    {o.status === 'APPROVED' && (
+                    {(o.status === 'APPROVED' || o.status === 'PENDING') && (
                       <Button size="xs" variant="outline" icon="check" onPress={async () => {
                         if (ICU.mode === 'live') {
                           await ICU.updateOrderStatusLive(patient.id, o.id, 'COMPLETED');

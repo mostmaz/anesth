@@ -179,6 +179,10 @@ router.post('/', async (req, res) => {
         const { patientId, type, title, details, notes, priority, reminderAt } = req.body;
         // The order is written by whoever is signed in, not by an id sent in the request.
         const authorId = req.user!.id;
+        // Nurses record interventions (procedure orders); other orders come from doctors.
+        if (req.user!.role === 'NURSE' && type !== 'PROCEDURE') {
+            return res.status(403).json({ error: 'Only a doctor can write this order' });
+        }
 
         // Logic: All orders are immediately APPROVED (Active) as per user request to remove Pending state
         const initialStatus = 'APPROVED';

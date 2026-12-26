@@ -1,5 +1,6 @@
 
 import { Router } from 'express';
+import { requireRole } from '../middleware/auth';
 import { LabImportService, labCredentials } from '../services/labImportService';
 import { PrismaClient } from '@prisma/client';
 
@@ -22,7 +23,7 @@ router.get('/patients', async (req, res) => {
 });
 
 // Manual Sync Trigger
-router.post('/sync-all', async (req, res) => {
+router.post('/sync-all', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         console.log("Manual Sync All triggered");
         const SYSTEM_USER_ID = req.user!.id;
@@ -37,7 +38,7 @@ router.post('/sync-all', async (req, res) => {
     }
 });
 
-router.post('/import', async (req, res) => {
+router.post('/import', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { patient } = req.body;
         if (!patient) return res.status(400).json({ success: false, message: 'Patient data required' });
@@ -58,7 +59,7 @@ router.post('/import', async (req, res) => {
     }
 });
 
-router.post('/sync', async (req, res) => {
+router.post('/sync', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { patientId, mrn, name } = req.body;
         if (!patientId || !mrn) return res.status(400).json({ success: false, message: 'Patient ID and MRN required' });

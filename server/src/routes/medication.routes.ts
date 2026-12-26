@@ -86,7 +86,8 @@ router.delete('/catalog/:id', requireRole('SENIOR'), async (req, res) => {
 });
 
 // POST /prescribe - Add new medication to patient
-router.post('/prescribe', async (req, res) => {
+// Prescribing and changing or stopping a drug are doctors' decisions.
+router.post('/prescribe', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { frequency, infusionRate, otherInstructions, startedAt } = req.body;
         const name = requiredString(req.body.name, 'Drug name', 120);
@@ -220,7 +221,7 @@ router.post('/administer', async (req, res) => {
 });
 
 // PUT /:id - Edit an existing medication order
-router.put('/:id', async (req, res) => {
+router.put('/:id', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { id } = req.params;
         const { dose, route, frequency, infusionRate, otherInstructions } = req.body;
@@ -244,7 +245,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // PUT /:id/status - Update active status (Discontinue)
-router.put('/:id/status', async (req, res) => {
+router.put('/:id/status', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { id } = req.params;
         const { isActive } = req.body;

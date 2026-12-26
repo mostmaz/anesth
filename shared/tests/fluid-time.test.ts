@@ -5,34 +5,36 @@ import { ageYears, chartDayWindow, dayOfStay, previousShiftWindow, shiftWindowAt
 const at = (day: number, hour: number, minute = 0) => new Date(2026, 10, day, hour, minute, 0, 0);
 
 describe('shift windows', () => {
-  it('day shift runs 08:00–20:00', () => {
+  it('day shift runs 07:00–19:00', () => {
     const s = shiftWindowAt(at(20, 14, 30));
     expect(s.type).toBe('DAY');
-    expect(s.start.getTime()).toBe(at(20, 8).getTime());
-    expect(s.end.getTime()).toBe(at(20, 20).getTime());
+    expect(s.start.getTime()).toBe(at(20, 7).getTime());
+    expect(s.end.getTime()).toBe(at(20, 19).getTime());
   });
-  it('night shift runs 20:00–08:00 across midnight', () => {
+  it('night shift runs 19:00–07:00 across midnight', () => {
     const evening = shiftWindowAt(at(20, 22));
     expect(evening.type).toBe('NIGHT');
-    expect(evening.start.getTime()).toBe(at(20, 20).getTime());
-    expect(evening.end.getTime()).toBe(at(21, 8).getTime());
+    expect(evening.start.getTime()).toBe(at(20, 19).getTime());
+    expect(evening.end.getTime()).toBe(at(21, 7).getTime());
     const earlyMorning = shiftWindowAt(at(21, 3));
-    expect(earlyMorning.start.getTime()).toBe(at(20, 20).getTime());
-    expect(earlyMorning.end.getTime()).toBe(at(21, 8).getTime());
+    expect(earlyMorning.start.getTime()).toBe(at(20, 19).getTime());
+    expect(earlyMorning.end.getTime()).toBe(at(21, 7).getTime());
   });
   it('boundaries belong to the shift that starts', () => {
-    expect(shiftWindowAt(at(20, 8)).type).toBe('DAY');
-    expect(shiftWindowAt(at(20, 20)).type).toBe('NIGHT');
+    expect(shiftWindowAt(at(20, 7)).type).toBe('DAY');
+    expect(shiftWindowAt(at(20, 19)).type).toBe('NIGHT');
+    expect(shiftWindowAt(at(20, 6, 59)).type).toBe('NIGHT');
+    expect(shiftWindowAt(at(20, 18, 59)).type).toBe('DAY');
   });
   it('finds the previous shift', () => {
     const prev = previousShiftWindow(shiftWindowAt(at(20, 9)));
     expect(prev.type).toBe('NIGHT');
-    expect(prev.start.getTime()).toBe(at(19, 20).getTime());
+    expect(prev.start.getTime()).toBe(at(19, 19).getTime());
   });
-  it('the chart day runs 08:00 to 08:00', () => {
-    expect(chartDayWindow(at(21, 3)).start.getTime()).toBe(at(20, 8).getTime());
-    expect(chartDayWindow(at(21, 9)).start.getTime()).toBe(at(21, 8).getTime());
-    expect(chartDayWindow(at(21, 9)).end.getTime()).toBe(at(22, 8).getTime());
+  it('the chart day runs 07:00 to 07:00', () => {
+    expect(chartDayWindow(at(21, 3)).start.getTime()).toBe(at(20, 7).getTime());
+    expect(chartDayWindow(at(21, 9)).start.getTime()).toBe(at(21, 7).getTime());
+    expect(chartDayWindow(at(21, 9)).end.getTime()).toBe(at(22, 7).getTime());
   });
 });
 
@@ -64,7 +66,7 @@ describe('fluid balance', () => {
   ];
 
   it('sums a time window and groups infusions', () => {
-    const t = fluidTotals(entries, at(20, 8), at(20, 20));
+    const t = fluidTotals(entries, at(20, 7), at(20, 19));
     expect(t.input).toBe(700);
     expect(t.output).toBe(350);
     expect(t.balance).toBe(350);
@@ -87,8 +89,8 @@ describe('fluid balance', () => {
     expect(by.last24h.totals.output).toBe(750);
     expect(by.cumulative.totals.input).toBe(1700);
     expect(by.cumulative.totals.balance).toBe(950);
-    // 300 mL of urine over the 6 h of the shift so far, 75 kg.
-    expect(by.shift.urineMlKgHr).toBe(0.67);
+    // 300 mL of urine over the 7 h of the shift so far, 75 kg.
+    expect(by.shift.urineMlKgHr).toBe(0.57);
   });
   it('accepts the phone app IN/OUT types and has no rate without a weight', () => {
     const t = fluidTotals([{ type: 'IN', amount: 200, timestamp: at(20, 9) }, { type: 'OUT', amount: 50, category: 'Urine', timestamp: at(20, 9) }]);

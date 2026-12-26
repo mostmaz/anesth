@@ -21,6 +21,8 @@ export default function EditPatientDialog({ patient, onUpdate }: EditPatientDial
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const user = useAuthStore((s) => s.user);
+    // A nurse updates weight, height and allergies only; the rest is for doctors.
+    const nurseOnlyBasics = user?.role === 'NURSE';
     const { t } = useLang();
     const [basics, setBasics] = useState<BasicsValue>(basicsFromPatient(patient));
 
@@ -81,6 +83,19 @@ export default function EditPatientDialog({ patient, onUpdate }: EditPatientDial
         const problem = basicsProblem(basics);
         if (problem) { toast.error(problem); return; }
         setLoading(true);
+        if (nurseOnlyBasics) {
+            try {
+                await apiClient.patch(`/patients/${patient.id}`, basicsPayload(basics));
+                toast.success(t('basics.saved', 'Weight, height and allergies saved'));
+                setOpen(false);
+                onUpdate();
+            } catch (error: any) {
+                toast.error(error?.message || "Failed to update patient");
+            } finally {
+                setLoading(false);
+            }
+            return;
+        }
         try {
             // Resolve Specialty
             let finalSpecialtyId: string | undefined = undefined;
@@ -140,9 +155,10 @@ export default function EditPatientDialog({ patient, onUpdate }: EditPatientDial
             </DialogTrigger>
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Edit Patient Details</DialogTitle>
+                    <DialogTitle>{nurseOnlyBasics ? t('basics.title', 'Weight, height & allergies') : 'Edit Patient Details'}</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto">
+                    {!nurseOnlyBasics && <>
                     <div className="space-y-2">
                         <Label>Patient Name</Label>
                         <Input
@@ -214,6 +230,7 @@ export default function EditPatientDialog({ patient, onUpdate }: EditPatientDial
                         />
                     </div>
 
+                    </>}
                     <PatientBasicsFields value={basics} onChange={setBasics} />
                 </div>
                 <DialogFooter className="mr-auto w-full flex justify-between sm:justify-between">

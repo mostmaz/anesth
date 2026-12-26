@@ -282,7 +282,10 @@ export function OverviewTab({ patient }: { patient: Patient }) {
       </Card>
 
       {/* Discharge summary */}
-      <Button variant="outline" icon="fileText" fullWidth onPress={openDischarge}>{tr('ovw.dischargeSummary', 'Discharge summary')}</Button>
+      {/* The discharge summary is a doctor's document. */}
+      {ICU.user?.role !== 'NURSE' && (
+        <Button variant="outline" icon="fileText" fullWidth onPress={openDischarge}>{tr('ovw.dischargeSummary', 'Discharge summary')}</Button>
+      )}
 
       {/* Full history sheet */}
       <Sheet open={showHistory} onClose={() => setShowHistory(false)} title={`${tr('ovw.fullHistory', 'Full history')} · ${fullTimeline.length} ${tr('ovw.events', 'events')}`}>

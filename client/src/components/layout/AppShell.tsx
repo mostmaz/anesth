@@ -3,7 +3,6 @@ import { useState, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { useAuthStore } from '../../stores/authStore';
 import { useShiftStore } from '../../stores/shiftStore';
-import { Toaster } from '../ui/sonner';
 import { Icon } from '../icu';
 import { Avatar, initialsFromName, colorFromId } from '../icu/Avatar';
 import { TweaksDrawer } from './TweaksDrawer';
@@ -315,7 +314,6 @@ export default function AppShell() {
         forced={mustChangePassword}
         onClose={() => setPasswordOpen(false)}
       />
-      <Toaster richColors />
 
       {/* Inline responsive styles */}
       <style>{`

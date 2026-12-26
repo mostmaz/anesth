@@ -67,7 +67,7 @@ export function IOTab({ patient }: { patient: Patient }) {
     }
   };
   // Balances for the standard periods: this shift, the previous one, the last
-  // 24 hours, the chart day (08:00–08:00) and the whole stay.
+  // 24 hours, the chart day (07:00–07:00) and the whole stay.
   const periods = useMemo(() => {
     const list = fluidSummary(
       patient.io.map(e => ({ type: e.type, amount: e.amount, timestamp: e.t, category: e.cat })),
@@ -86,7 +86,7 @@ export function IOTab({ patient }: { patient: Patient }) {
     switch (p.key) {
       case 'previousShift': return `${tr('io.previousShift')} · ${p.shiftType === 'DAY' ? tr('shift.day') : tr('shift.night')}`;
       case 'last24h': return tr('io.last24h');
-      case 'chartDay': return `${tr('io.chartDay')} · 08:00`;
+      case 'chartDay': return `${tr('io.chartDay')} · 07:00`;
       case 'cumulative': return tr('io.wholeStay');
       default: return tr('io.thisShift');
     }

@@ -3,7 +3,7 @@ import { fluidSummary, formatBalance, type FluidEntryLike, type FluidPeriod } fr
 import { useLang } from '../../i18n';
 
 // Fluid balance for the periods the unit works with: this shift, the previous
-// shift, the last 24 hours, the chart day (08:00–08:00) and the whole stay.
+// shift, the last 24 hours, the chart day (07:00–07:00) and the whole stay.
 
 interface Props {
     entries: FluidEntryLike[];
@@ -24,7 +24,7 @@ export function FluidBalanceSummary({ entries, weightKg, admittedAt }: Props) {
             case 'shift': return `${t('io.thisShift', 'This shift')} · ${shiftName}`;
             case 'previousShift': return `${t('io.previousShift', 'Previous shift')} · ${shiftName}`;
             case 'last24h': return t('io.last24h', 'Last 24 hours');
-            case 'chartDay': return t('io.chartDay', 'Chart day (08:00–08:00)');
+            case 'chartDay': return t('io.chartDay', 'Chart day (07:00–07:00)');
             default: return t('io.wholeStay', 'Whole stay');
         }
     };

@@ -3,8 +3,8 @@
 
 export type ShiftType = 'DAY' | 'NIGHT';
 
-export const DAY_SHIFT_START_HOUR = 8;
-export const NIGHT_SHIFT_START_HOUR = 20;
+export const DAY_SHIFT_START_HOUR = 7;
+export const NIGHT_SHIFT_START_HOUR = 19;
 
 export interface TimeWindow {
   start: Date;
@@ -15,7 +15,7 @@ export interface ShiftWindow extends TimeWindow {
   type: ShiftType;
 }
 
-// The 12-hour shift that contains `at`: Day 08:00–20:00, Night 20:00–08:00.
+// The 12-hour shift that contains `at`: Day 07:00–19:00, Night 19:00–07:00.
 export function shiftWindowAt(at: Date): ShiftWindow {
   const start = new Date(at);
   const hour = at.getHours();
@@ -38,7 +38,7 @@ export function previousShiftWindow(shift: ShiftWindow): ShiftWindow {
   return shiftWindowAt(new Date(shift.start.getTime() - 60_000));
 }
 
-// The fluid-chart day: 08:00 to 08:00, starting with the day shift.
+// The fluid-chart day: 07:00 to 07:00, starting with the day shift.
 export function chartDayWindow(at: Date): TimeWindow {
   const start = new Date(at);
   if (at.getHours() < DAY_SHIFT_START_HOUR) start.setDate(start.getDate() - 1);

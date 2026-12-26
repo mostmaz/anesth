@@ -6,7 +6,7 @@ import { Badge } from '../../components/ui/badge';
 import { Button } from '../../components/ui/button';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../../components/ui/tabs';
 import { useAuthStore } from '../../stores/authStore';
-import { CheckCircle2, Clock, XCircle, FileText } from 'lucide-react';
+import { Clock, XCircle, FileText } from 'lucide-react';
 import { toast } from 'sonner';
 import CreateOrderDialog from './CreateOrderDialog';
 import CompleteConsultDialog from './CompleteConsultDialog';
@@ -109,15 +109,6 @@ export default function OrdersTab({ patientId }: OrdersTabProps) {
                 </div>
 
                 <div className="flex flex-row md:flex-col gap-2 w-full md:w-auto mt-2 md:mt-0 pt-3 md:pt-0 border-t md:border-0 border-slate-100 flex-wrap">
-                    {order.status === 'PENDING' && user?.role === 'SENIOR' && (
-                        <Button
-                            size="sm"
-                            className="bg-emerald-600 hover:bg-emerald-700"
-                            onClick={() => handleStatusUpdate(order.id, 'APPROVED')}
-                        >
-                            <CheckCircle2 className="w-4 h-4 mr-1" /> Approve
-                        </Button>
-                    )}
                     {(order.status === 'PENDING' || order.status === 'APPROVED') && (
                         <Button
                             size="sm"

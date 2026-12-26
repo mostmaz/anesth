@@ -86,7 +86,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // CREATE patient
-router.post('/', async (req, res) => {
+router.post('/', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { gender, diagnosis, comorbidities, doctorId, specialtyId } = req.body;
         const name = requiredString(req.body.name, 'Name', 200);
@@ -218,6 +218,10 @@ router.patch('/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const { name, mrn, dob, gender, diagnosis, comorbidities, doctorId, specialtyId } = req.body;
+        if (req.user!.role === 'NURSE'
+            && [name, mrn, dob, gender, diagnosis, comorbidities, doctorId, specialtyId].some(v => v !== undefined)) {
+            return res.status(403).json({ error: 'A nurse can update weight, height and allergies only' });
+        }
 
         const patient = await prisma.patient.update({
             where: { id },
@@ -253,8 +257,8 @@ router.patch('/:id', async (req, res) => {
     }
 });
 
-// PATCH discharge patient
-router.patch('/:id/discharge', async (req, res) => {
+// PATCH discharge patient. Doctors only: a nurse cannot discharge.
+router.patch('/:id/discharge', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { id } = req.params;
         const { dischargedAt } = req.body;

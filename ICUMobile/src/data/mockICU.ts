@@ -157,6 +157,7 @@ export interface ClinicalNote {
   t: Date;
   content: string;
   kind?: string;   // data.kind from the server, e.g. 'ROUND'
+  images?: string[]; // photo links (admission notes), e.g. /uploads/files-….jpg
 }
 
 export interface Consultation {
@@ -560,9 +561,10 @@ export interface ICUState {
   }) => Promise<boolean>; // false = not saved (the reason was shown)
   updateOrderStatusLive: (patientId: string, orderId: string, status: OrderItem['status']) => Promise<void>;
   addIOLive: (patientId: string, input: { type: 'IN' | 'OUT'; category: string; amount: number; notes?: string }, quiet?: boolean) => Promise<'saved' | 'queued' | 'failed'>;
-  createNoteLive: (patientId: string, input: { type: string; title: string; content: string }) => Promise<void>;
+  createNoteLive: (patientId: string, input: { type: string; title: string; content: string; data?: Record<string, unknown> }) => Promise<void>;
   dischargePatientLive: (patientId: string) => Promise<void>;
-  assignPatientLive: (patientId: string) => Promise<void>;
+  assignPatientLive: (patientId: string) => Promise<boolean>;
+  unassignPatientLive: (patientId: string) => Promise<boolean>;
   createInvestigationLive: (patientId: string, input: {
     type: 'LAB' | 'IMAGING' | string;
     category?: string;
@@ -1244,6 +1246,7 @@ export const useICU = create<ICUState>((set, get) => {
           type: input.type,
           title: input.title,
           content: input.content,
+          ...(input.data ? { data: input.data } : {}),
         });
         await get().loadNotes(patientId);
         get().pushToast({ tone: 'ok', msg: 'Note saved' });
@@ -1265,7 +1268,7 @@ export const useICU = create<ICUState>((set, get) => {
 
     assignPatientLive: async (patientId) => {
       const u = get().user;
-      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return; }
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return false; }
       try {
         // Server force-hands-over: ends my other check-ins + checks out any other
         // nurse on this patient, then checks me in.
@@ -1278,8 +1281,23 @@ export const useICU = create<ICUState>((set, get) => {
         set({ patients: copy });
         const displaced = res?.displaced?.length ? ` · checked out ${res.displaced.join(', ')}` : '';
         get().pushToast({ tone: 'ok', msg: `Checked in${displaced}` });
+        return true;
       } catch (e: any) {
         get().pushToast({ tone: 'crit', msg: e?.message || 'Failed to check in' });
+        return false;
+      }
+    },
+
+    unassignPatientLive: async (patientId) => {
+      const u = get().user;
+      if (!u) { get().pushToast({ tone: 'crit', msg: 'Not signed in' }); return false; }
+      try {
+        await api.unassignPatient(patientId, u.id);
+        set({ patients: get().patients.map(p => (p.id === patientId && p.assignedNurseId === u.id ? { ...p, assignedNurseId: null } : p)) });
+        return true;
+      } catch (e: any) {
+        get().pushToast({ tone: 'crit', msg: e?.message || 'Failed to check out' });
+        return false;
       }
     },
 

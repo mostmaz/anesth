@@ -51,7 +51,7 @@ export default function PatientDetails() {
   const [assignments, setAssignments] = useState<any[]>([]);
   const [checkInBusy, setCheckInBusy] = useState(false);
   const [checklistChecks, setChecklistChecks] = useState<Set<number>>(new Set());
-  const [receivedTick, setReceivedTick] = useState(0);
+  const [assignmentsLoaded, setAssignmentsLoaded] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const fetchPatient = () => {
@@ -60,35 +60,33 @@ export default function PatientDetails() {
   };
 
   const fetchAssignments = () => {
-    assignmentApi.getActive().then((a) => setAssignments(a || [])).catch(() => setAssignments([]));
+    assignmentApi.getActive()
+      .then((a) => setAssignments(a || []))
+      .catch(() => setAssignments([]))
+      .finally(() => setAssignmentsLoaded(true));
   };
 
   const isNurse = user?.role === 'NURSE';
   const checkedIn = !isNurse || assignments.some((a: any) => a.patientId === id && a.userId === user?.id && a.isActive);
   const currentNurse = assignments.find((a: any) => a.patientId === id && a.isActive);
-  void receivedTick; // re-render dependency so the localStorage read below re-evaluates
-  const receivedDone = !!id && localStorage.getItem(`received_${id}`) === 'true';
-  const needsChecklist = isNurse && checkedIn && !receivedDone;
+  // A nurse who opens a patient they are not checked in to gets the receiving
+  // checklist; completing it checks them in (and checks out the previous nurse).
+  const needsChecklist = isNurse && !checkedIn;
 
-  const doCheckIn = async () => {
+  const completeReceiving = async () => {
     if (!user || !id) return;
     setCheckInBusy(true);
     try {
       const res: any = await assignmentApi.assign(id, user.id);
       const displaced = res?.displaced?.length ? ` · ${t('checkin.checkedOut', 'checked out')} ${res.displaced.join(', ')}` : '';
-      toast.success(`${t('checkin.checkedIn', 'Checked in')}${displaced}`);
+      toast.success(`${t('receiving.done', 'Handover complete — you are checked in')}${displaced}`);
+      setChecklistChecks(new Set());
       fetchAssignments();
     } catch (e: any) {
       toast.error(e?.message || t('checkin.failed', 'Failed to check in'));
     } finally {
       setCheckInBusy(false);
     }
-  };
-
-  const completeReceiving = () => {
-    if (id) localStorage.setItem(`received_${id}`, 'true');
-    setReceivedTick((t) => t + 1);
-    toast.success(t('receiving.done', 'Handover complete — you have the patient'));
   };
 
   const fetchReminders = async () => {
@@ -109,6 +107,7 @@ export default function PatientDetails() {
   };
 
   useEffect(() => {
+    setChecklistChecks(new Set());
     fetchPatient();
     fetchReminders();
     fetchAssignments();
@@ -142,22 +141,11 @@ export default function PatientDetails() {
     );
   }
 
-  // Nurse must check in (and complete the receiving checklist) before charting.
-  if (isNurse && !checkedIn) {
+  // Wait for the check-in state before deciding whether a nurse sees the checklist.
+  if (isNurse && !assignmentsLoaded) {
     return (
-      <div style={{ maxWidth: 460, margin: '60px auto', padding: 24, textAlign: 'center', display: 'flex', flexDirection: 'column', gap: 16, alignItems: 'center' }}>
-        <div style={{ width: 72, height: 72, borderRadius: 20, background: 'var(--accent-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name="shield" size={30} style={{ color: 'var(--accent-ink)' }} />
-        </div>
-        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: 'var(--ink)' }}>{t('checkin.title', 'Check in to this patient')}</h2>
-        <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-3)', lineHeight: 1.5 }}>
-          {t('checkin.introPrefix', 'Check in to')} {patient.name} {t('checkin.introSuffix', 'to receive and chart.')}
-          {currentNurse ? ` ${currentNurse.user?.name || t('checkin.previousNurse', 'The previous-shift nurse')} ${t('checkin.willBeCheckedOut', 'will be checked out.')}` : ` ${t('checkin.unassigned', 'This patient is currently unassigned.')}`}
-        </p>
-        <button type="button" className="icu-btn icu-btn-primary" style={{ width: '100%' }} disabled={checkInBusy} onClick={doCheckIn}>
-          <Icon name="check" size={14} /> {currentNurse ? t('checkin.checkInReplace', 'Check in · check out previous nurse') : t('checkin.checkInToPatient', 'Check in to patient')}
-        </button>
-        <a href="#/dashboard" className="icu-btn icu-btn-outline" style={{ width: '100%', textDecoration: 'none' }}>{t('checkin.backToDashboard', 'Back to dashboard')}</a>
+      <div style={{ padding: 40, textAlign: 'center', color: 'var(--ink-3)' }}>
+        {t('patient.loading', 'Loading patient…')}
       </div>
     );
   }
@@ -169,6 +157,8 @@ export default function PatientDetails() {
         <h2 style={{ margin: '0 0 4px', fontSize: 18, fontWeight: 700, color: 'var(--ink)' }}>{t('receiving.title', 'Patient Receiving Checklist')}</h2>
         <p style={{ margin: '0 0 16px', fontSize: 13, color: 'var(--ink-3)' }}>
           {t('receiving.introPrefix', 'Complete this checklist while receiving')} <b style={{ color: 'var(--ink)' }}>{patient.name}</b> {t('receiving.introSuffix', 'from the previous nurse.')}
+          {' '}{t('receiving.checksYouIn', 'Completing it checks you in to this patient.')}
+          {currentNurse ? ` ${currentNurse.user?.name || t('checkin.previousNurse', 'The previous-shift nurse')} ${t('checkin.willBeCheckedOut', 'will be checked out.')}` : ''}
         </p>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {RECEIVING_ITEMS.map((item, i) => {
@@ -185,9 +175,10 @@ export default function PatientDetails() {
             );
           })}
         </div>
-        <button type="button" className="icu-btn icu-btn-success" style={{ width: '100%', marginTop: 16 }} disabled={!allDone} onClick={completeReceiving}>
-          <Icon name="check" size={14} /> {allDone ? t('receiving.complete', 'Complete handover') : `${t('receiving.complete', 'Complete handover')} (${checklistChecks.size} / ${RECEIVING_ITEMS.length})`}
+        <button type="button" className="icu-btn icu-btn-success" style={{ width: '100%', marginTop: 16 }} disabled={!allDone || checkInBusy} onClick={completeReceiving}>
+          <Icon name="check" size={14} /> {allDone ? t('receiving.completeCheckIn', 'Complete checklist · check in') : `${t('receiving.completeCheckIn', 'Complete checklist · check in')} (${checklistChecks.size} / ${RECEIVING_ITEMS.length})`}
         </button>
+        <a href="#/dashboard" className="icu-btn icu-btn-outline" style={{ width: '100%', marginTop: 8, textDecoration: 'none' }}>{t('checkin.backToDashboard', 'Back to dashboard')}</a>
       </div>
     );
   }

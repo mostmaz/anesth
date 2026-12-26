@@ -96,7 +96,7 @@ function urineRate(urine: number, start: Date | undefined, end: Date, weightKg?:
 }
 
 // The standard set of balances shown on the chart: this shift, the previous
-// shift, the last 24 hours, the chart day (08:00–08:00) and the whole stay.
+// shift, the last 24 hours, the chart day (07:00–07:00) and the whole stay.
 export function fluidSummary(
   entries: FluidEntryLike[],
   now: Date = new Date(),

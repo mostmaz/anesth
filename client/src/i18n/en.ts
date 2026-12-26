@@ -55,6 +55,7 @@ export const en: Record<string, string> = {
     'hdr.summary': 'Summary',
     'hdr.checkIn': 'Check-in',
     'hdr.leave': 'Leave',
+    'hdr.checkOut': 'Check out',
     'hdr.fullCode': 'Full Code',
     'hdr.dnr': 'DNR',
     'hdr.stable': 'Stable',

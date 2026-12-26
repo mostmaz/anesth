@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import prisma from '../prisma';
+import { requireRole } from '../middleware/auth';
 
 const router = Router();
 
@@ -16,7 +17,7 @@ router.get('/', async (req, res) => {
 });
 
 // CREATE doctor
-router.post('/', async (req, res) => {
+router.post('/', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { name, specialtyId } = req.body;
         const doctor = await prisma.doctor.create({
@@ -40,7 +41,7 @@ router.get('/specialties/all', async (req, res) => {
 });
 
 // CREATE specialty
-router.post('/specialties', async (req, res) => {
+router.post('/specialties', requireRole('RESIDENT', 'SENIOR'), async (req, res) => {
     try {
         const { name } = req.body;
         const specialty = await prisma.specialty.create({

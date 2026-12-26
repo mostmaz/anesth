@@ -17,7 +17,7 @@ export default function ShiftGuard({ children }: ShiftGuardProps) {
                 <h2 className="text-xl font-bold text-yellow-800 mb-2">No Active Shift</h2>
                 <p className="text-yellow-700 mb-4">You must start a shift before accessing patient records.</p>
                 <button
-                    onClick={() => window.location.href = '/shift'}
+                    onClick={() => { window.location.hash = '#/shift'; }}
                     className="px-4 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700 transition-colors"
                 >
                     Go to Shift Management
