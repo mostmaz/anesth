@@ -288,9 +288,14 @@ export class LabImportService {
             }
             await this.enableResourceBlocking(page);
 
+            // Filter the table to this patient, as the listing step does. Typing
+            // without focusing the box first left the full table showing, so
+            // only reports on its first page could be downloaded.
             const searchInputSelector = 'input[type="search"]';
             await page.waitForSelector(searchInputSelector);
-            await page.keyboard.type(patientName, { delay: 50 });
+            await page.click(searchInputSelector, { clickCount: 3 });
+            await page.keyboard.press('Backspace');
+            await page.type(searchInputSelector, patientName, { delay: 50 });
             await new Promise(r => setTimeout(r, 3000));
 
             for (let i = 0; i < reports.length; i++) {
@@ -431,6 +436,8 @@ export class LabImportService {
                             if (pdfBuffer) {
                                 pdfCache.set(report.invoiceId, pdfBuffer);
                                 fs.writeFileSync(safePath, pdfBuffer);
+                            } else {
+                                console.warn(`[SYNC] Could not download report ${report.invoiceId} (${rowToClick ? 'no download button' : 'not on the page'}); it will be tried again next run.`);
                             }
                         }
 
